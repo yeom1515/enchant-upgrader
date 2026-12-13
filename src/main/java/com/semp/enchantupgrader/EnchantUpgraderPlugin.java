@@ -21,7 +21,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
-    private static final String GUI_TITLE = ChatColor.DARK_PURPLE + "인챈트 강화";
+    private static final String GUI_TITLE_PLAIN = "인챈트 강화";
+    private static final String GUI_TITLE = ChatColor.DARK_PURPLE + GUI_TITLE_PLAIN;
     private static final int MAX_LEVEL = 10;
 
     @Override
@@ -63,7 +64,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (name.endsWith("_SWORD")) {
             list.add(Enchantment.SHARPNESS);
         } else if (name.endsWith("_AXE")) {
-            // 도끼: 날카로움 + 효율 둘 다 가능
+            // 도끼: 날카로움 + 효율 둘 다 추가
             list.add(Enchantment.SHARPNESS);
             list.add(Enchantment.EFFICIENCY);
         } else if (name.endsWith("_PICKAXE") || name.endsWith("_SHOVEL") || name.endsWith("_HOE")) {
@@ -79,10 +80,8 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private void openUpgradeGui(Player player, ItemStack targetItem, List<Enchantment> enchants) {
         Inventory inv = Bukkit.createInventory(null, 27, GUI_TITLE);
 
-        // 11번 칸: 현재 손에 든 아이템 표시
         inv.setItem(11, targetItem.clone());
 
-        // 13번, 15번 칸: 강화 가능한 인챈트 버튼 배치
         int[] slots = {13, 15};
         for (int i = 0; i < enchants.size() && i < slots.length; i++) {
             Enchantment ench = enchants.get(i);
@@ -94,13 +93,13 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     }
 
     private ItemStack createEnchantButton(Enchantment ench, int currentLv) {
-        Material icon = Material.ENCHANTED_BOOK;
-        String korName = getKoreanEnchantName(ench);
-
-        ItemStack button = new ItemStack(icon);
+        ItemStack button = new ItemStack(Material.ENCHANTED_BOOK);
         ItemMeta meta = button.getItemMeta();
         if (meta != null) {
-            meta.setDisplayName(ChatColor.GOLD + korName + " 강화 (" + currentLv + " -> " + Math.min(MAX_LEVEL, currentLv + 1) + ")");
+            String korName = getKoreanEnchantName(ench);
+            int nextPreview = Math.min(MAX_LEVEL, currentLv + 1);
+            meta.setDisplayName(ChatColor.GOLD + korName + " 강화 (" + currentLv + " -> " + nextPreview + ")");
+
             List<String> lore = new ArrayList<>();
             if (currentLv >= MAX_LEVEL) {
                 lore.add(ChatColor.AQUA + "최대 레벨(" + MAX_LEVEL + ") 달성!");
@@ -122,7 +121,8 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
-        if (!event.getView().getTitle().equals(GUI_TITLE)) {
+        String strippedTitle = ChatColor.stripColor(event.getView().getTitle());
+        if (!GUI_TITLE_PLAIN.equals(strippedTitle)) {
             return;
         }
         event.setCancelled(true);
@@ -131,19 +131,28 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        int slot = event.getRawSlot();
-        if (slot != 13 && slot != 15) {
+        int rawSlot = event.getRawSlot();
+        if (rawSlot < 0 || rawSlot >= 27) {
+            return;
+        }
+
+        ItemStack clicked = event.getCurrentItem();
+        if (clicked == null || clicked.getType() == Material.AIR || !clicked.hasItemMeta()) {
             return;
         }
 
         ItemStack handItem = player.getInventory().getItemInMainHand();
         List<Enchantment> enchants = getAvailableEnchants(handItem);
-        int enchantIndex = (slot == 13) ? 0 : 1;
-        if (enchantIndex >= enchants.size()) {
+        if (enchants.isEmpty()) {
+            player.sendMessage(ChatColor.RED + "손에 강화 가능한 아이템을 들어주세요!");
             return;
         }
 
-        Enchantment ench = enchants.get(enchantIndex);
+        Enchantment ench = resolveEnchantmentFromClick(clicked, rawSlot, enchants);
+        if (ench == null || !enchants.contains(ench)) {
+            return;
+        }
+
         int currentLv = handItem.getEnchantmentLevel(ench);
         String korName = getKoreanEnchantName(ench);
 
@@ -165,7 +174,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        // 재료 및 경험치 차감
         player.getInventory().removeItem(new ItemStack(Material.DIAMOND, costDiamond));
         player.setLevel(player.getLevel() - costExp);
 
@@ -185,8 +193,30 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             player.sendMessage(ChatColor.RED + "강화 실패... " + korName + "이(가) " + dropLv + "레벨이 되었습니다.");
         }
 
-        // GUI 갱신
         openUpgradeGui(player, handItem, enchants);
+    }
+
+    private Enchantment resolveEnchantmentFromClick(ItemStack clicked, int rawSlot, List<Enchantment> enchants) {
+        ItemMeta meta = clicked.getItemMeta();
+        if (meta != null && meta.hasDisplayName()) {
+            String display = ChatColor.stripColor(meta.getDisplayName());
+            if (display.contains("날카로움")) {
+                return Enchantment.SHARPNESS;
+            }
+            if (display.contains("효율")) {
+                return Enchantment.EFFICIENCY;
+            }
+            if (display.contains("보호")) {
+                return Enchantment.PROTECTION;
+            }
+        }
+        if (rawSlot == 13 && !enchants.isEmpty()) {
+            return enchants.get(0);
+        }
+        if (rawSlot == 15 && enchants.size() > 1) {
+            return enchants.get(1);
+        }
+        return null;
     }
 
     private String getKoreanEnchantName(Enchantment ench) {
