@@ -5,6 +5,8 @@ import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -18,8 +20,13 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
@@ -28,10 +35,71 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private static final String GUI_TITLE = ChatColor.DARK_PURPLE + GUI_TITLE_PLAIN;
     private static final int MAX_LEVEL = 10;
 
+    private final Map<UUID, Integer> upgradePoints = new HashMap<>();
+    private File pointsFile;
+    private FileConfiguration pointsConfig;
+
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        loadPointsFile();
         getServer().getPluginManager().registerEvents(this, this);
+    }
+
+    @Override
+    public void onDisable() {
+        savePointsFile();
+    }
+
+    private void loadPointsFile() {
+        if (!getDataFolder().exists()) {
+            getDataFolder().mkdirs();
+        }
+        pointsFile = new File(getDataFolder(), "points.yml");
+        if (!pointsFile.exists()) {
+            try {
+                pointsFile.createNewFile();
+            } catch (IOException e) {
+                getLogger().warning("points.yml 생성 실패: " + e.getMessage());
+            }
+        }
+        pointsConfig = YamlConfiguration.loadConfiguration(pointsFile);
+        upgradePoints.clear();
+        if (pointsConfig.isConfigurationSection("points")) {
+            for (String key : pointsConfig.getConfigurationSection("points").getKeys(false)) {
+                try {
+                    UUID uuid = UUID.fromString(key);
+                    int pts = pointsConfig.getInt("points." + key, 0);
+                    upgradePoints.put(uuid, pts);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+    }
+
+    private void savePointsFile() {
+        if (pointsConfig == null || pointsFile == null) {
+            return;
+        }
+        pointsConfig.set("points", null);
+        for (Map.Entry<UUID, Integer> entry : upgradePoints.entrySet()) {
+            pointsConfig.set("points." + entry.getKey().toString(), entry.getValue());
+        }
+        try {
+            pointsConfig.save(pointsFile);
+        } catch (IOException e) {
+            getLogger().warning("points.yml 저장 실패: " + e.getMessage());
+        }
+    }
+
+    public int getPoints(UUID uuid) {
+        return upgradePoints.getOrDefault(uuid, 0);
+    }
+
+    public void addPoints(UUID uuid, int amount) {
+        int next = Math.max(0, getPoints(uuid) + amount);
+        upgradePoints.put(uuid, next);
+        savePointsFile();
     }
 
     @Override
@@ -48,7 +116,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         ItemStack handItem = player.getInventory().getItemInMainHand();
         List<Enchantment> enchants = getAvailableEnchants(handItem);
         if (enchants.isEmpty()) {
-            player.sendMessage(ChatColor.RED + "손에 도끼, 검, 도구, 방어구 또는 네더의 별을 들어주세요!");
+            player.sendMessage(ChatColor.RED + "손에 도끼, 검, 도구, 방어구 또는 네더의 별을 들어주세요! (현재 포인트: " + getPoints(player.getUniqueId()) + "P)");
             return true;
         }
 
@@ -56,7 +124,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
-    // 네더의 별 우클릭 시에도 반응하도록 추가
+    // 네더의 별 우클릭 시 강화 포인트 +1 지급 및 저장 후 강화 창 열기
     @EventHandler
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) {
@@ -74,9 +142,15 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
 
         event.setCancelled(true);
-        List<Enchantment> enchants = getAvailableEnchants(handItem);
+        handItem.setAmount(handItem.getAmount() - 1);
+        addPoints(player.getUniqueId(), 1);
+        int currentPts = getPoints(player.getUniqueId());
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "네더의 별을 사용해 강화 포인트 1P를 얻었습니다! (보유 포인트: " + currentPts + "P)");
+
+        ItemStack mainHand = player.getInventory().getItemInMainHand();
+        List<Enchantment> enchants = getAvailableEnchants(mainHand);
         if (!enchants.isEmpty()) {
-            openUpgradeGui(player, handItem, enchants);
+            openUpgradeGui(player, mainHand, enchants);
         }
     }
 
@@ -116,13 +190,13 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         for (int i = 0; i < enchants.size() && i < slots.length; i++) {
             Enchantment ench = enchants.get(i);
             int currentLv = targetItem.getEnchantmentLevel(ench);
-            inv.setItem(slots[i], createEnchantButton(ench, currentLv));
+            inv.setItem(slots[i], createEnchantButton(player, ench, currentLv));
         }
 
         player.openInventory(inv);
     }
 
-    private ItemStack createEnchantButton(Enchantment ench, int currentLv) {
+    private ItemStack createEnchantButton(Player player, Enchantment ench, int currentLv) {
         ItemStack button = new ItemStack(Material.ENCHANTED_BOOK);
         ItemMeta meta = button.getItemMeta();
         if (meta != null) {
@@ -131,6 +205,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             meta.setDisplayName(ChatColor.GOLD + korName + " 강화 (" + currentLv + " -> " + nextPreview + ")");
 
             List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.LIGHT_PURPLE + "내 강화 포인트: " + getPoints(player.getUniqueId()) + "P");
             if (currentLv >= MAX_LEVEL) {
                 lore.add(ChatColor.AQUA + "최대 레벨(" + MAX_LEVEL + ") 달성!");
             } else {
@@ -213,7 +288,8 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (roll < chance) {
             int nextLv = currentLv + 1;
             handItem.addUnsafeEnchantment(ench, nextLv);
-            player.sendMessage(ChatColor.GREEN + "강화 성공! " + korName + " " + nextLv + "레벨이 되었습니다!");
+            addPoints(player.getUniqueId(), 1);
+            player.sendMessage(ChatColor.GREEN + "강화 성공! " + korName + " " + nextLv + "레벨이 되었습니다! (+1P 저장)");
         } else {
             int dropLv = Math.max(0, currentLv - 1);
             handItem.removeEnchantment(ench);
