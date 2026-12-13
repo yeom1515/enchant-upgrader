@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -46,10 +47,10 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private static final int SLOT_POINTS_INFO = 16;
     private static final int[] ENCHANT_SLOTS = {20, 21, 22, 23, 24};
 
-    private static final int UPGRADE_COST_POINTS = 50;
+    private static final double UPGRADE_COST_POINTS = 50.0;
 
     private NamespacedKey upgradeStarKey;
-    private final Map<UUID, Integer> playerPoints = new HashMap<>();
+    private final Map<UUID, Double> playerPoints = new HashMap<>();
     private final Map<UUID, Inventory> openGuis = new HashMap<>();
     private File pointsFile;
     private FileConfiguration pointsConfig;
@@ -92,7 +93,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             for (String key : pointsConfig.getConfigurationSection("points").getKeys(false)) {
                 try {
                     UUID uuid = UUID.fromString(key);
-                    playerPoints.put(uuid, pointsConfig.getInt("points." + key, 0));
+                    playerPoints.put(uuid, pointsConfig.getDouble("points." + key, 0.0));
                 } catch (IllegalArgumentException ignored) {
                 }
             }
@@ -104,7 +105,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             return;
         }
         pointsConfig.set("points", null);
-        for (Map.Entry<UUID, Integer> entry : playerPoints.entrySet()) {
+        for (Map.Entry<UUID, Double> entry : playerPoints.entrySet()) {
             pointsConfig.set("points." + entry.getKey().toString(), entry.getValue());
         }
         try {
@@ -114,24 +115,31 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    public int getPoints(UUID uuid) {
-        return playerPoints.getOrDefault(uuid, 0);
+    public double getPoints(UUID uuid) {
+        return playerPoints.getOrDefault(uuid, 0.0);
     }
 
-    public void addPoints(UUID uuid, int amount) {
-        int next = Math.max(0, getPoints(uuid) + amount);
+    public void addPoints(UUID uuid, double amount) {
+        double next = Math.max(0.0, getPoints(uuid) + amount);
         playerPoints.put(uuid, next);
         savePoints();
     }
 
-    public boolean spendPoints(UUID uuid, int amount) {
-        int current = getPoints(uuid);
-        if (current < amount) {
+    public boolean spendPoints(UUID uuid, double amount) {
+        double current = getPoints(uuid);
+        if (current + 1e-9 < amount) {
             return false;
         }
-        playerPoints.put(uuid, current - amount);
+        playerPoints.put(uuid, Math.max(0.0, current - amount));
         savePoints();
         return true;
+    }
+
+    private String formatPoints(double value) {
+        if (Math.abs(value - Math.rint(value)) < 1e-9) {
+            return String.valueOf((long) Math.rint(value));
+        }
+        return String.format(Locale.ROOT, "%.1f", value);
     }
 
     // 전용 강화용 네더의 별 생성
@@ -237,21 +245,21 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             chargeMeta.setDisplayName(ChatColor.GOLD + "광물로 강화 포인트 충전");
             List<String> lore = new ArrayList<>();
             lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 광물을 넣고 클릭하세요.");
-            lore.add(ChatColor.WHITE + "석탄·구리·철: 1P | 레드스톤: 2P | 금: 3P");
-            lore.add(ChatColor.WHITE + "청금석: 4P | 에메랄드: 5P | 다이아: 6P");
+            lore.add(ChatColor.WHITE + "석탄·구리·철: 1.5P | 레드스톤: 2.5P | 금: 3.5P");
+            lore.add(ChatColor.WHITE + "청금석: 4.5P | 에메랄드: 5.5P | 다이아: 6.5P");
             lore.add(ChatColor.LIGHT_PURPLE + "네더라이트: 20P (블록류도 지원)");
             chargeMeta.setLore(lore);
             chargeBtn.setItemMeta(chargeMeta);
         }
         inv.setItem(SLOT_CHARGE, chargeBtn);
 
-        int pts = getPoints(player.getUniqueId());
+        double pts = getPoints(player.getUniqueId());
         ItemStack infoBtn = new ItemStack(Material.EXPERIENCE_BOTTLE);
         ItemMeta infoMeta = infoBtn.getItemMeta();
         if (infoMeta != null) {
-            infoMeta.setDisplayName(ChatColor.LIGHT_PURPLE + "보관 중인 강화 포인트: " + pts + "P");
+            infoMeta.setDisplayName(ChatColor.LIGHT_PURPLE + "보관 중인 강화 포인트: " + formatPoints(pts) + "P");
             List<String> lore = new ArrayList<>();
-            lore.add(ChatColor.GRAY + "인챈트 1레벨 강화 비용: " + UPGRADE_COST_POINTS + "P");
+            lore.add(ChatColor.GRAY + "인챈트 1레벨 강화 비용: " + formatPoints(UPGRADE_COST_POINTS) + "P");
             lore.add(ChatColor.GRAY + "포인트는 자동 보관되며 서버 재시작 시에도 유지됩니다.");
             infoMeta.setLore(lore);
             infoBtn.setItemMeta(infoMeta);
@@ -264,7 +272,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         player.openInventory(inv);
     }
 
-    private void refreshEnchantButtons(Inventory inv, ItemStack targetItem, int pts) {
+    private void refreshEnchantButtons(Inventory inv, ItemStack targetItem, double pts) {
         for (int slot : ENCHANT_SLOTS) {
             ItemStack pane = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
             ItemMeta paneMeta = pane.getItemMeta();
@@ -294,13 +302,14 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
                 List<String> lore = new ArrayList<>();
                 lore.add(ChatColor.GRAY + "최대 레벨: " + maxLv);
-                lore.add(ChatColor.LIGHT_PURPLE + "내 포인트: " + pts + "P / 필요: " + UPGRADE_COST_POINTS + "P");
+                lore.add(ChatColor.LIGHT_PURPLE + "내 포인트: " + formatPoints(pts) + "P / 필요: " + formatPoints(UPGRADE_COST_POINTS) + "P");
                 if (currentLv >= maxLv) {
                     lore.add(ChatColor.GREEN + "이미 최대 레벨입니다!");
-                } else if (pts < UPGRADE_COST_POINTS) {
-                    lore.add(ChatColor.RED + "포인트가 부족합니다 (" + (UPGRADE_COST_POINTS - pts) + "P 더 필요)");
+                } else if (pts + 1e-9 < UPGRADE_COST_POINTS) {
+                    double needed = Math.max(0.0, UPGRADE_COST_POINTS - pts);
+                    lore.add(ChatColor.RED + "포인트가 부족합니다 (" + formatPoints(needed) + "P 더 필요)");
                 } else {
-                    lore.add(ChatColor.YELLOW + "클릭하여 " + UPGRADE_COST_POINTS + "P로 강화하기");
+                    lore.add(ChatColor.YELLOW + "클릭하여 " + formatPoints(UPGRADE_COST_POINTS) + "P로 강화하기");
                 }
                 meta.setLore(lore);
                 btn.setItemMeta(meta);
@@ -350,7 +359,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             }
 
             ItemStack itemInSlot = currentTop.getItem(SLOT_ITEM);
-            int pts = getPoints(player.getUniqueId());
+            double pts = getPoints(player.getUniqueId());
             updatePointsInfoItem(currentTop, pts);
             refreshEnchantButtons(currentTop, itemInSlot, pts);
         });
@@ -363,20 +372,20 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        int unitPoints = getMineralPoints(mineralStack.getType());
-        if (unitPoints <= 0) {
-            player.sendMessage(ChatColor.RED + "등록되지 않은 광물입니다! (석탄·구리·철:1, 레드스톤:2, 금:3, 청금석:4, 에메랄드:5, 다이아:6, 네더라이트:20)");
+        double unitPoints = getMineralPoints(mineralStack.getType());
+        if (unitPoints <= 0.0) {
+            player.sendMessage(ChatColor.RED + "등록되지 않은 광물입니다! (석탄·구리·철:1.5, 레드스톤:2.5, 금:3.5, 청금석:4.5, 에메랄드:5.5, 다이아:6.5, 네더라이트:20)");
             return;
         }
 
         int amount = mineralStack.getAmount();
-        int gained = unitPoints * amount;
+        double gained = unitPoints * amount;
         inv.setItem(SLOT_MINERAL, null);
         addPoints(player.getUniqueId(), gained);
 
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
         player.sendMessage(ChatColor.GREEN + getKoreanMaterialName(mineralStack.getType()) + " " + amount + "개 → "
-                + ChatColor.LIGHT_PURPLE + "+" + gained + "P " + ChatColor.GREEN + "보관 완료! (총 " + getPoints(player.getUniqueId()) + "P)");
+                + ChatColor.LIGHT_PURPLE + "+" + formatPoints(gained) + "P " + ChatColor.GREEN + "보관 완료! (총 " + formatPoints(getPoints(player.getUniqueId())) + "P)");
     }
 
     private void handleEnchantUpgrade(Player player, Inventory inv, int slot) {
@@ -409,7 +418,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
 
         if (!spendPoints(player.getUniqueId(), UPGRADE_COST_POINTS)) {
-            player.sendMessage(ChatColor.RED + "강화 포인트가 부족합니다! (필요: " + UPGRADE_COST_POINTS + "P, 보유: " + getPoints(player.getUniqueId()) + "P)");
+            player.sendMessage(ChatColor.RED + "강화 포인트가 부족합니다! (필요: " + formatPoints(UPGRADE_COST_POINTS) + "P, 보유: " + formatPoints(getPoints(player.getUniqueId())) + "P)");
             return;
         }
 
@@ -417,7 +426,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         applyEnchantLevel(targetItem, ench, nextLv);
 
         player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_USE, 1.0f, 1.0f);
-        player.sendMessage(ChatColor.GOLD + "강화 성공! " + korName + " " + nextLv + "레벨이 되었습니다! (-" + UPGRADE_COST_POINTS + "P)");
+        player.sendMessage(ChatColor.GOLD + "강화 성공! " + korName + " " + nextLv + "레벨이 되었습니다! (-" + formatPoints(UPGRADE_COST_POINTS) + "P)");
     }
 
     private int getEnchantLevel(ItemStack item, Enchantment ench) {
@@ -488,11 +497,11 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return null;
     }
 
-    private void updatePointsInfoItem(Inventory inv, int pts) {
+    private void updatePointsInfoItem(Inventory inv, double pts) {
         ItemStack infoBtn = inv.getItem(SLOT_POINTS_INFO);
         if (infoBtn != null && infoBtn.hasItemMeta()) {
             ItemMeta meta = infoBtn.getItemMeta();
-            meta.setDisplayName(ChatColor.LIGHT_PURPLE + "보관 중인 강화 포인트: " + pts + "P");
+            meta.setDisplayName(ChatColor.LIGHT_PURPLE + "보관 중인 강화 포인트: " + formatPoints(pts) + "P");
             infoBtn.setItemMeta(meta);
         }
     }
@@ -530,10 +539,10 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean isMineral(Material mat) {
-        return getMineralPoints(mat) > 0;
+        return getMineralPoints(mat) > 0.0;
     }
 
-    private int getMineralPoints(Material mat) {
+    private double getMineralPoints(Material mat) {
         return switch (mat) {
             case COAL, COPPER_INGOT, IRON_INGOT -> 1.5;
             case REDSTONE -> 2.5;
@@ -542,14 +551,14 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             case EMERALD -> 5.5;
             case DIAMOND -> 6.5;
             case COPPER_BLOCK, IRON_BLOCK -> 9.5;
-            case REDSTONE_BLOCK -> 19;
-            case NETHERITE_INGOT -> 21;
-            case GOLD_BLOCK -> 30;
-            case LAPIS_BLOCK -> 40;
-            case EMERALD_BLOCK -> 48;
-            case DIAMOND_BLOCK -> 58;
-            case NETHERITE_BLOCK -> 200;
-            default -> 0;
+            case REDSTONE_BLOCK -> 18.0;
+            case NETHERITE_INGOT -> 20.0;
+            case GOLD_BLOCK -> 27.0;
+            case LAPIS_BLOCK -> 36.0;
+            case EMERALD_BLOCK -> 45.0;
+            case DIAMOND_BLOCK -> 54.0;
+            case NETHERITE_BLOCK -> 180.0;
+            default -> 0.0;
         };
     }
 
@@ -612,7 +621,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (ench.equals(Enchantment.EFFICIENCY)) return 10;
         if (ench.equals(Enchantment.SHARPNESS)) return 10;
         if (ench.equals(Enchantment.PROTECTION)) return 10;
-        if (ench.equals(Enchantment.FORTUNE)) return 5;
+        if (ench.equals(Enchantment.FORTUNE)) return 4;
         if (ench.equals(Enchantment.UNBREAKING)) return 5;
         return 1;
     }
@@ -624,7 +633,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (ench.equals(Enchantment.PROTECTION)) return "보호";
         if (ench.equals(Enchantment.FORTUNE)) return "행운";
         if (ench.equals(Enchantment.UNBREAKING)) return "내구성";
-        if (ench.equals(Enchantment.LOOTING)) return "약탈";
         return ench.getKey().getKey();
     }
 }
