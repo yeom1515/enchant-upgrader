@@ -3,8 +3,8 @@ package com.semp.enchantupgrader;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandSender;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
@@ -13,6 +13,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -27,31 +28,46 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
-    private static final String GUI_TITLE_PLAIN = "인챈트 강화";
+    private static final String GUI_TITLE_PLAIN = "광물 포인트 인챈트 강화";
     private static final String GUI_TITLE = ChatColor.DARK_PURPLE + GUI_TITLE_PLAIN;
-    private static final int MAX_LEVEL = 10;
 
-    private final Map<UUID, Integer> upgradePoints = new HashMap<>();
+    // 장비 슬롯(10), 광물 슬롯(12), 포인트 충전 버튼(14), 포인트 보관/확인 표시(16), 인챈트 강화 버튼들(20~24)
+    private static final int SLOT_ITEM = 10;
+    private static final int SLOT_MINERAL = 12;
+    private static final int SLOT_CHARGE = 14;
+    private static final int SLOT_POINTS_INFO = 16;
+    private static final int[] ENCHANT_SLOTS = {20, 21, 22, 23, 24};
+
+    private static final int UPGRADE_COST_POINTS = 50;
+
+    private final Map<UUID, Integer> playerPoints = new HashMap<>();
+    private final Map<UUID, Inventory> openGuis = new HashMap<>();
     private File pointsFile;
     private FileConfiguration pointsConfig;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        loadPointsFile();
+        loadPoints();
         getServer().getPluginManager().registerEvents(this, this);
     }
 
     @Override
     public void onDisable() {
-        savePointsFile();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            Inventory inv = openGuis.remove(player.getUniqueId());
+            if (inv != null) {
+                returnItemsToPlayer(player, inv);
+                player.closeInventory();
+            }
+        }
+        savePoints();
     }
 
-    private void loadPointsFile() {
+    private void loadPoints() {
         if (!getDataFolder().exists()) {
             getDataFolder().mkdirs();
         }
@@ -64,25 +80,24 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             }
         }
         pointsConfig = YamlConfiguration.loadConfiguration(pointsFile);
-        upgradePoints.clear();
+        playerPoints.clear();
         if (pointsConfig.isConfigurationSection("points")) {
             for (String key : pointsConfig.getConfigurationSection("points").getKeys(false)) {
                 try {
                     UUID uuid = UUID.fromString(key);
-                    int pts = pointsConfig.getInt("points." + key, 0);
-                    upgradePoints.put(uuid, pts);
+                    playerPoints.put(uuid, pointsConfig.getInt("points." + key, 0));
                 } catch (IllegalArgumentException ignored) {
                 }
             }
         }
     }
 
-    private void savePointsFile() {
+    private void savePoints() {
         if (pointsConfig == null || pointsFile == null) {
             return;
         }
         pointsConfig.set("points", null);
-        for (Map.Entry<UUID, Integer> entry : upgradePoints.entrySet()) {
+        for (Map.Entry<UUID, Integer> entry : playerPoints.entrySet()) {
             pointsConfig.set("points." + entry.getKey().toString(), entry.getValue());
         }
         try {
@@ -93,38 +108,26 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     }
 
     public int getPoints(UUID uuid) {
-        return upgradePoints.getOrDefault(uuid, 0);
+        return playerPoints.getOrDefault(uuid, 0);
     }
 
     public void addPoints(UUID uuid, int amount) {
         int next = Math.max(0, getPoints(uuid) + amount);
-        upgradePoints.put(uuid, next);
-        savePointsFile();
+        playerPoints.put(uuid, next);
+        savePoints();
     }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage(ChatColor.RED + "플레이어만 사용할 수 있습니다.");
-            return true;
-        }
-
-        if (!command.getName().equalsIgnoreCase("강화") && !command.getName().equalsIgnoreCase("enchantupgrader")) {
+    public boolean spendPoints(UUID uuid, int amount) {
+        int current = getPoints(uuid);
+        if (current < amount) {
             return false;
         }
-
-        ItemStack handItem = player.getInventory().getItemInMainHand();
-        List<Enchantment> enchants = getAvailableEnchants(handItem);
-        if (enchants.isEmpty()) {
-            player.sendMessage(ChatColor.RED + "손에 도끼, 검, 도구, 방어구 또는 네더의 별을 들어주세요! (현재 포인트: " + getPoints(player.getUniqueId()) + "P)");
-            return true;
-        }
-
-        openUpgradeGui(player, handItem, enchants);
+        playerPoints.put(uuid, current - amount);
+        savePoints();
         return true;
     }
 
-    // 네더의 별 우클릭 시 강화 포인트 +1 지급 및 저장 후 강화 창 열기
+    // 네더의 별 우클릭 시 강화창 오픈
     @EventHandler
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) {
@@ -142,16 +145,345 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
 
         event.setCancelled(true);
-        handItem.setAmount(handItem.getAmount() - 1);
-        addPoints(player.getUniqueId(), 1);
-        int currentPts = getPoints(player.getUniqueId());
-        player.sendMessage(ChatColor.LIGHT_PURPLE + "네더의 별을 사용해 강화 포인트 1P를 얻었습니다! (보유 포인트: " + currentPts + "P)");
+        openUpgradeGui(player, null, null);
+    }
 
-        ItemStack mainHand = player.getInventory().getItemInMainHand();
-        List<Enchantment> enchants = getAvailableEnchants(mainHand);
-        if (!enchants.isEmpty()) {
-            openUpgradeGui(player, mainHand, enchants);
+    private void openUpgradeGui(Player player, ItemStack keepItem, ItemStack keepMineral) {
+        Inventory inv = Bukkit.createInventory(null, 27, GUI_TITLE);
+
+        ItemStack pane = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
+        ItemMeta paneMeta = pane.getItemMeta();
+        if (paneMeta != null) {
+            paneMeta.setDisplayName(" ");
+            pane.setItemMeta(paneMeta);
         }
+        for (int i = 0; i < 27; i++) {
+            inv.setItem(i, pane);
+        }
+
+        inv.setItem(SLOT_ITEM, keepItem);
+        inv.setItem(SLOT_MINERAL, keepMineral);
+
+        ItemStack chargeBtn = new ItemStack(Material.ANVIL);
+        ItemMeta chargeMeta = chargeBtn.getItemMeta();
+        if (chargeMeta != null) {
+            chargeMeta.setDisplayName(ChatColor.GOLD + "광물로 강화 포인트 충전");
+            List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 광물을 넣고 클릭하세요.");
+            lore.add(ChatColor.WHITE + "철: 1P | 레드스톤: 2P | 금: 3P");
+            lore.add(ChatColor.WHITE + "청금석: 4P | 다이아: 6P | 네더라이트: 20P");
+            chargeMeta.setLore(lore);
+            chargeBtn.setItemMeta(chargeMeta);
+        }
+        inv.setItem(SLOT_CHARGE, chargeBtn);
+
+        int pts = getPoints(player.getUniqueId());
+        ItemStack infoBtn = new ItemStack(Material.EXPERIENCE_BOTTLE);
+        ItemMeta infoMeta = infoBtn.getItemMeta();
+        if (infoMeta != null) {
+            infoMeta.setDisplayName(ChatColor.LIGHT_PURPLE + "보관 중인 강화 포인트: " + pts + "P");
+            List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.GRAY + "인챈트 1레벨 강화 비용: " + UPGRADE_COST_POINTS + "P");
+            lore.add(ChatColor.GRAY + "포인트는 자동 보관되며 서버 재시작 시에도 유지됩니다.");
+            infoMeta.setLore(lore);
+            infoBtn.setItemMeta(infoMeta);
+        }
+        inv.setItem(SLOT_POINTS_INFO, infoBtn);
+
+        refreshEnchantButtons(inv, keepItem, pts);
+
+        openGuis.put(player.getUniqueId(), inv);
+        player.openInventory(inv);
+    }
+
+    private void refreshEnchantButtons(Inventory inv, ItemStack targetItem, int pts) {
+        for (int slot : ENCHANT_SLOTS) {
+            ItemStack pane = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
+            ItemMeta paneMeta = pane.getItemMeta();
+            if (paneMeta != null) {
+                paneMeta.setDisplayName(" ");
+                pane.setItemMeta(paneMeta);
+            }
+            inv.setItem(slot, pane);
+        }
+
+        if (targetItem == null || targetItem.getType() == Material.AIR || isMineral(targetItem.getType())) {
+            return;
+        }
+
+        List<Enchantment> enchants = getAvailableEnchants(targetItem);
+        for (int i = 0; i < enchants.size() && i < ENCHANT_SLOTS.length; i++) {
+            Enchantment ench = enchants.get(i);
+            int maxLv = getMaxLevel(ench);
+            int currentLv = getEnchantLevel(targetItem, ench);
+
+            ItemStack btn = new ItemStack(Material.ENCHANTED_BOOK);
+            ItemMeta meta = btn.getItemMeta();
+            if (meta != null) {
+                String korName = getKoreanName(ench);
+                int nextLv = Math.min(maxLv, currentLv + 1);
+                meta.setDisplayName(ChatColor.AQUA + korName + " (" + currentLv + " -> " + nextLv + ")");
+
+                List<String> lore = new ArrayList<>();
+                lore.add(ChatColor.GRAY + "최대 레벨: " + maxLv);
+                lore.add(ChatColor.LIGHT_PURPLE + "내 포인트: " + pts + "P / 필요: " + UPGRADE_COST_POINTS + "P");
+                if (currentLv >= maxLv) {
+                    lore.add(ChatColor.GREEN + "이미 최대 레벨입니다!");
+                } else if (pts < UPGRADE_COST_POINTS) {
+                    lore.add(ChatColor.RED + "포인트가 부족합니다 (" + (UPGRADE_COST_POINTS - pts) + "P 더 필요)");
+                } else {
+                    lore.add(ChatColor.YELLOW + "클릭하여 " + UPGRADE_COST_POINTS + "P로 강화하기");
+                }
+                meta.setLore(lore);
+                btn.setItemMeta(meta);
+            }
+            inv.setItem(ENCHANT_SLOTS[i], btn);
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+
+        Inventory topInv = event.getView().getTopInventory();
+        if (!ChatColor.stripColor(event.getView().getTitle()).equals(GUI_TITLE_PLAIN)) {
+            return;
+        }
+
+        int rawSlot = event.getRawSlot();
+        boolean clickedTop = rawSlot >= 0 && rawSlot < topInv.getSize();
+
+        if (clickedTop) {
+            if (rawSlot != SLOT_ITEM && rawSlot != SLOT_MINERAL) {
+                event.setCancelled(true);
+            }
+        } else {
+            if (event.isShiftClick()) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (!player.isOnline()) {
+                return;
+            }
+            Inventory currentTop = player.getOpenInventory().getTopInventory();
+            if (!ChatColor.stripColor(player.getOpenInventory().getTitle()).equals(GUI_TITLE_PLAIN)) {
+                return;
+            }
+
+            if (clickedTop && rawSlot == SLOT_CHARGE) {
+                handleChargeMineral(player, currentTop);
+            } else if (clickedTop && isEnchantSlot(rawSlot)) {
+                handleEnchantUpgrade(player, currentTop, rawSlot);
+            }
+
+            ItemStack itemInSlot = currentTop.getItem(SLOT_ITEM);
+            int pts = getPoints(player.getUniqueId());
+            updatePointsInfoItem(currentTop, pts);
+            refreshEnchantButtons(currentTop, itemInSlot, pts);
+        });
+    }
+
+    private void handleChargeMineral(Player player, Inventory inv) {
+        ItemStack mineralStack = inv.getItem(SLOT_MINERAL);
+        if (mineralStack == null || mineralStack.getType() == Material.AIR) {
+            player.sendMessage(ChatColor.RED + "광물 칸(12번)에 광물을 먼저 올려주세요!");
+            return;
+        }
+
+        int unitPoints = getMineralPoints(mineralStack.getType());
+        if (unitPoints <= 0) {
+            player.sendMessage(ChatColor.RED + "등록되지 않은 광물입니다! (철:1, 레드스톤:2, 금:3, 청금석:4, 다이아:6, 네더라이트:20)");
+            return;
+        }
+
+        int amount = mineralStack.getAmount();
+        int gained = unitPoints * amount;
+        inv.setItem(SLOT_MINERAL, null);
+        addPoints(player.getUniqueId(), gained);
+
+        player.sendMessage(ChatColor.GREEN + getKoreanMaterialName(mineralStack.getType()) + " " + amount + "개 → "
+                + ChatColor.LIGHT_PURPLE + "+" + gained + "P " + ChatColor.GREEN + "보관 완료! (총 " + getPoints(player.getUniqueId()) + "P)");
+    }
+
+    private void handleEnchantUpgrade(Player player, Inventory inv, int slot) {
+        ItemStack targetItem = inv.getItem(SLOT_ITEM);
+        if (targetItem == null || targetItem.getType() == Material.AIR) {
+            player.sendMessage(ChatColor.RED + "장비 칸(10번)에 강화할 장비를 올려주세요!");
+            return;
+        }
+
+        List<Enchantment> enchants = getAvailableEnchants(targetItem);
+        int index = -1;
+        for (int i = 0; i < ENCHANT_SLOTS.length; i++) {
+            if (ENCHANT_SLOTS[i] == slot) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0 || index >= enchants.size()) {
+            return;
+        }
+
+        Enchantment ench = enchants.get(index);
+        int maxLv = getMaxLevel(ench);
+        int currentLv = getEnchantLevel(targetItem, ench);
+        String korName = getKoreanName(ench);
+
+        if (currentLv >= maxLv) {
+            player.sendMessage(ChatColor.AQUA + korName + "은(는) 이미 최대 레벨(" + maxLv + ")입니다!");
+            return;
+        }
+
+        if (!spendPoints(player.getUniqueId(), UPGRADE_COST_POINTS)) {
+            player.sendMessage(ChatColor.RED + "강화 포인트가 부족합니다! (필요: " + UPGRADE_COST_POINTS + "P, 보유: " + getPoints(player.getUniqueId()) + "P)");
+            return;
+        }
+
+        int nextLv = currentLv + 1;
+        applyEnchantLevel(targetItem, ench, nextLv);
+        player.sendMessage(ChatColor.GOLD + "강화 성공! " + korName + " " + nextLv + "레벨이 되었습니다! (-" + UPGRADE_COST_POINTS + "P)");
+    }
+
+    private int getEnchantLevel(ItemStack item, Enchantment ench) {
+        if (ench == null) {
+            return getDisplayLungeLevel(item);
+        }
+        return item.getEnchantmentLevel(ench);
+    }
+
+    private void applyEnchantLevel(ItemStack item, Enchantment ench, int level) {
+        if (ench != null) {
+            item.addUnsafeEnchantment(ench, level);
+        }
+        if (isLungeEnchant(ench)) {
+            setDisplayLungeLevel(item, level);
+        }
+    }
+
+    private boolean isLungeEnchant(Enchantment ench) {
+        return ench == null || ench.equals(resolveLungeEnchantment());
+    }
+
+    private int getDisplayLungeLevel(ItemStack item) {
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null && meta.hasLore()) {
+            for (String line : meta.getLore()) {
+                String plain = ChatColor.stripColor(line);
+                if (plain.startsWith("창 돌진 Lv.")) {
+                    try {
+                        return Integer.parseInt(plain.replace("창 돌진 Lv.", "").trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
+    private void setDisplayLungeLevel(ItemStack item, int level) {
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return;
+        }
+        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+        lore.removeIf(line -> ChatColor.stripColor(line).startsWith("창 돌진 Lv."));
+        if (level > 0) {
+            lore.add(0, ChatColor.GRAY + "창 돌진 Lv." + level);
+        }
+        meta.setLore(lore);
+        item.setItemMeta(meta);
+    }
+
+    private Enchantment resolveLungeEnchantment() {
+        String[] candidates = {"lunge", "spear_lunge", "dash", "창돌진", "창_돌진"};
+        for (String keyName : candidates) {
+            NamespacedKey key = NamespacedKey.minecraft(keyName);
+            Enchantment found = Registry.ENCHANTMENT.get(key);
+            if (found != null) {
+                return found;
+            }
+        }
+        for (Enchantment ench : Registry.ENCHANTMENT) {
+            String keyStr = ench.getKey().getKey().toLowerCase();
+            if (keyStr.contains("lunge")) {
+                return ench;
+            }
+        }
+        return null;
+    }
+
+    private void updatePointsInfoItem(Inventory inv, int pts) {
+        ItemStack infoBtn = inv.getItem(SLOT_POINTS_INFO);
+        if (infoBtn != null && infoBtn.hasItemMeta()) {
+            ItemMeta meta = infoBtn.getItemMeta();
+            meta.setDisplayName(ChatColor.LIGHT_PURPLE + "보관 중인 강화 포인트: " + pts + "P");
+            infoBtn.setItemMeta(meta);
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClose(InventoryCloseEvent event) {
+        if (!(event.getPlayer() instanceof Player player)) {
+            return;
+        }
+        Inventory saved = openGuis.remove(player.getUniqueId());
+        if (saved != null) {
+            returnItemsToPlayer(player, saved);
+        }
+    }
+
+    private void returnItemsToPlayer(Player player, Inventory inv) {
+        int[] itemSlots = {SLOT_ITEM, SLOT_MINERAL};
+        for (int slot : itemSlots) {
+            ItemStack stack = inv.getItem(slot);
+            if (stack != null && stack.getType() != Material.AIR) {
+                HashMap<Integer, ItemStack> leftover = player.getInventory().addItem(stack);
+                for (ItemStack drop : leftover.values()) {
+                    player.getWorld().dropItemNaturally(player.getLocation(), drop);
+                }
+                inv.setItem(slot, null);
+            }
+        }
+    }
+
+    private boolean isEnchantSlot(int slot) {
+        for (int s : ENCHANT_SLOTS) {
+            if (s == slot) return true;
+        }
+        return false;
+    }
+
+    private boolean isMineral(Material mat) {
+        return getMineralPoints(mat) > 0;
+    }
+
+    private int getMineralPoints(Material mat) {
+        return switch (mat) {
+            case IRON_INGOT -> 1;
+            case REDSTONE -> 2;
+            case GOLD_INGOT -> 3;
+            case LAPIS_LAZULI -> 4;
+            case DIAMOND -> 6;
+            case NETHERITE_INGOT -> 20;
+            default -> 0;
+        };
+    }
+
+    private String getKoreanMaterialName(Material mat) {
+        return switch (mat) {
+            case IRON_INGOT -> "철";
+            case REDSTONE -> "레드스톤";
+            case GOLD_INGOT -> "금";
+            case LAPIS_LAZULI -> "청금석";
+            case DIAMOND -> "다이아";
+            case NETHERITE_INGOT -> "네더라이트";
+            default -> mat.name();
+        };
     }
 
     public List<Enchantment> getAvailableEnchants(ItemStack item) {
@@ -159,188 +491,49 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (item == null || item.getType() == Material.AIR) {
             return list;
         }
+        String name = item.getType().name();
 
-        Material type = item.getType();
-        String name = type.name();
-
-        if (type == Material.NETHER_STAR) {
+        if (name.endsWith("_SWORD")) {
             list.add(Enchantment.SHARPNESS);
-            list.add(Enchantment.EFFICIENCY);
-        } else if (name.endsWith("_SWORD")) {
-            list.add(Enchantment.SHARPNESS);
+            list.add(Enchantment.UNBREAKING);
         } else if (name.endsWith("_AXE")) {
-            // 도끼: 날카로움 + 효율 모두 추가
             list.add(Enchantment.SHARPNESS);
             list.add(Enchantment.EFFICIENCY);
+            list.add(Enchantment.FORTUNE);
+            list.add(Enchantment.UNBREAKING);
+        } else if (name.endsWith("_SPEAR") || name.equals("TRIDENT")) {
+            list.add(resolveLungeEnchantment());
+            list.add(Enchantment.UNBREAKING);
         } else if (name.endsWith("_PICKAXE") || name.endsWith("_SHOVEL") || name.endsWith("_HOE")) {
             list.add(Enchantment.EFFICIENCY);
+            list.add(Enchantment.FORTUNE);
+            list.add(Enchantment.UNBREAKING);
         } else if (name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE")
                 || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")) {
             list.add(Enchantment.PROTECTION);
+            list.add(Enchantment.UNBREAKING);
         }
 
         return list;
     }
 
-    private void openUpgradeGui(Player player, ItemStack targetItem, List<Enchantment> enchants) {
-        Inventory inv = Bukkit.createInventory(null, 27, GUI_TITLE);
-        inv.setItem(11, targetItem.clone());
-
-        int[] slots = {13, 15};
-        for (int i = 0; i < enchants.size() && i < slots.length; i++) {
-            Enchantment ench = enchants.get(i);
-            int currentLv = targetItem.getEnchantmentLevel(ench);
-            inv.setItem(slots[i], createEnchantButton(player, ench, currentLv));
-        }
-
-        player.openInventory(inv);
+    private int getMaxLevel(Enchantment ench) {
+        if (isLungeEnchant(ench)) return 3;
+        if (ench.equals(Enchantment.EFFICIENCY)) return 10;
+        if (ench.equals(Enchantment.SHARPNESS)) return 10;
+        if (ench.equals(Enchantment.PROTECTION)) return 10;
+        if (ench.equals(Enchantment.FORTUNE)) return 4;
+        if (ench.equals(Enchantment.UNBREAKING)) return 5;
+        return 1;
     }
 
-    private ItemStack createEnchantButton(Player player, Enchantment ench, int currentLv) {
-        ItemStack button = new ItemStack(Material.ENCHANTED_BOOK);
-        ItemMeta meta = button.getItemMeta();
-        if (meta != null) {
-            String korName = getKoreanEnchantName(ench);
-            int nextPreview = Math.min(MAX_LEVEL, currentLv + 1);
-            meta.setDisplayName(ChatColor.GOLD + korName + " 강화 (" + currentLv + " -> " + nextPreview + ")");
-
-            List<String> lore = new ArrayList<>();
-            lore.add(ChatColor.LIGHT_PURPLE + "내 강화 포인트: " + getPoints(player.getUniqueId()) + "P");
-            if (currentLv >= MAX_LEVEL) {
-                lore.add(ChatColor.AQUA + "최대 레벨(" + MAX_LEVEL + ") 달성!");
-            } else {
-                int costDiamond = getDiamondCost(currentLv);
-                int costExp = getExpCost(currentLv);
-                double chance = getSuccessChance(currentLv);
-
-                lore.add(ChatColor.YELLOW + "성공 확률: " + String.format("%.1f", chance) + "%");
-                lore.add(ChatColor.WHITE + "필요 다이아: " + costDiamond + "개");
-                lore.add(ChatColor.GREEN + "필요 경험치 레벨: " + costExp + "Lv");
-                lore.add(ChatColor.GRAY + "실패 시 레벨이 1 떨어집니다(아이템 파괴 없음).");
-            }
-            meta.setLore(lore);
-            button.setItemMeta(meta);
-        }
-        return button;
-    }
-
-    @EventHandler
-    public void onInventoryClick(InventoryClickEvent event) {
-        String strippedTitle = ChatColor.stripColor(event.getView().getTitle());
-        if (!GUI_TITLE_PLAIN.equals(strippedTitle)) {
-            return;
-        }
-        event.setCancelled(true);
-
-        if (!(event.getWhoClicked() instanceof Player player)) {
-            return;
-        }
-
-        int rawSlot = event.getRawSlot();
-        if (rawSlot < 0 || rawSlot >= 27) {
-            return;
-        }
-
-        ItemStack clicked = event.getCurrentItem();
-        if (clicked == null || clicked.getType() == Material.AIR || !clicked.hasItemMeta()) {
-            return;
-        }
-
-        ItemStack handItem = player.getInventory().getItemInMainHand();
-        List<Enchantment> enchants = getAvailableEnchants(handItem);
-        if (enchants.isEmpty()) {
-            player.sendMessage(ChatColor.RED + "손에 강화 가능한 아이템을 들어주세요!");
-            return;
-        }
-
-        Enchantment ench = resolveEnchantmentFromClick(clicked, rawSlot, enchants);
-        if (ench == null || !enchants.contains(ench)) {
-            return;
-        }
-
-        int currentLv = handItem.getEnchantmentLevel(ench);
-        String korName = getKoreanEnchantName(ench);
-
-        if (currentLv >= MAX_LEVEL) {
-            player.sendMessage(ChatColor.AQUA + korName + "은(는) 이미 최대 레벨(" + MAX_LEVEL + ")입니다!");
-            return;
-        }
-
-        int costDiamond = getDiamondCost(currentLv);
-        int costExp = getExpCost(currentLv);
-
-        if (!player.getInventory().containsAtLeast(new ItemStack(Material.DIAMOND), costDiamond)) {
-            player.sendMessage(ChatColor.RED + "다이아가 부족합니다! (필요: " + costDiamond + "개)");
-            return;
-        }
-
-        if (player.getLevel() < costExp) {
-            player.sendMessage(ChatColor.RED + "경험치 레벨이 부족합니다! (필요: " + costExp + "Lv)");
-            return;
-        }
-
-        player.getInventory().removeItem(new ItemStack(Material.DIAMOND, costDiamond));
-        player.setLevel(player.getLevel() - costExp);
-
-        double chance = getSuccessChance(currentLv);
-        double roll = ThreadLocalRandom.current().nextDouble(0.0, 100.0);
-
-        if (roll < chance) {
-            int nextLv = currentLv + 1;
-            handItem.addUnsafeEnchantment(ench, nextLv);
-            addPoints(player.getUniqueId(), 1);
-            player.sendMessage(ChatColor.GREEN + "강화 성공! " + korName + " " + nextLv + "레벨이 되었습니다! (+1P 저장)");
-        } else {
-            int dropLv = Math.max(0, currentLv - 1);
-            handItem.removeEnchantment(ench);
-            if (dropLv > 0) {
-                handItem.addUnsafeEnchantment(ench, dropLv);
-            }
-            player.sendMessage(ChatColor.RED + "강화 실패... " + korName + "이(가) " + dropLv + "레벨이 되었습니다.");
-        }
-
-        openUpgradeGui(player, handItem, enchants);
-    }
-
-    private Enchantment resolveEnchantmentFromClick(ItemStack clicked, int rawSlot, List<Enchantment> enchants) {
-        ItemMeta meta = clicked.getItemMeta();
-        if (meta != null && meta.hasDisplayName()) {
-            String display = ChatColor.stripColor(meta.getDisplayName());
-            if (display.contains("날카로움")) {
-                return Enchantment.SHARPNESS;
-            }
-            if (display.contains("효율")) {
-                return Enchantment.EFFICIENCY;
-            }
-            if (display.contains("보호")) {
-                return Enchantment.PROTECTION;
-            }
-        }
-        if (rawSlot == 13 && !enchants.isEmpty()) {
-            return enchants.get(0);
-        }
-        if (rawSlot == 15 && enchants.size() > 1) {
-            return enchants.get(1);
-        }
-        return null;
-    }
-
-    private String getKoreanEnchantName(Enchantment ench) {
-        if (ench.equals(Enchantment.SHARPNESS)) return "날카로움";
+    private String getKoreanName(Enchantment ench) {
+        if (isLungeEnchant(ench)) return "창 돌진";
         if (ench.equals(Enchantment.EFFICIENCY)) return "효율";
+        if (ench.equals(Enchantment.SHARPNESS)) return "날카로움";
         if (ench.equals(Enchantment.PROTECTION)) return "보호";
+        if (ench.equals(Enchantment.FORTUNE)) return "행운";
+        if (ench.equals(Enchantment.UNBREAKING)) return "내구성";
         return ench.getKey().getKey();
-    }
-
-    private int getDiamondCost(int currentLv) {
-        return currentLv + 1;
-    }
-
-    private int getExpCost(int currentLv) {
-        return (currentLv + 1) * 3;
-    }
-
-    private double getSuccessChance(int currentLv) {
-        return Math.max(15.0, 100.0 - currentLv * 9.0);
     }
 }
