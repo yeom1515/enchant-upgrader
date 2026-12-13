@@ -46,7 +46,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private static final int SLOT_POINTS_INFO = 16;
     private static final int[] ENCHANT_SLOTS = {20, 21, 22, 23, 24};
 
-    private static final int UPGRADE_COST_POINTS = 200;
+    private static final int UPGRADE_COST_POINTS = 50;
 
     private NamespacedKey upgradeStarKey;
     private final Map<UUID, Integer> playerPoints = new HashMap<>();
@@ -194,7 +194,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    // 네더의 별(강화의 별 또는 일반 네더의 별) 우클릭 시 강화창 오픈
+    // 네더의 별 우클릭 시 강화창 오픈
     @EventHandler
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) {
@@ -237,8 +237,9 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             chargeMeta.setDisplayName(ChatColor.GOLD + "광물로 강화 포인트 충전");
             List<String> lore = new ArrayList<>();
             lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 광물을 넣고 클릭하세요.");
-            lore.add(ChatColor.WHITE + "철: 1P | 레드스톤: 2P | 금: 3P");
-            lore.add(ChatColor.WHITE + "청금석: 4P | 다이아: 6P | 네더라이트: 20P");
+            lore.add(ChatColor.WHITE + "석탄·구리·철: 1P | 레드스톤: 2P | 금: 3P");
+            lore.add(ChatColor.WHITE + "청금석: 4P | 에메랄드: 5P | 다이아: 6P");
+            lore.add(ChatColor.LIGHT_PURPLE + "네더라이트: 20P (블록류도 지원)");
             chargeMeta.setLore(lore);
             chargeBtn.setItemMeta(chargeMeta);
         }
@@ -364,7 +365,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
         int unitPoints = getMineralPoints(mineralStack.getType());
         if (unitPoints <= 0) {
-            player.sendMessage(ChatColor.RED + "등록되지 않은 광물입니다! (철:1, 레드스톤:2, 금:3, 청금석:4, 다이아:6, 네더라이트:20)");
+            player.sendMessage(ChatColor.RED + "등록되지 않은 광물입니다! (석탄·구리·철:1, 레드스톤:2, 금:3, 청금석:4, 에메랄드:5, 다이아:6, 네더라이트:20)");
             return;
         }
 
@@ -415,7 +416,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         int nextLv = currentLv + 1;
         applyEnchantLevel(targetItem, ench, nextLv);
 
-        // 강화 시 모루 소리 재생
         player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_USE, 1.0f, 1.0f);
         player.sendMessage(ChatColor.GOLD + "강화 성공! " + korName + " " + nextLv + "레벨이 되었습니다! (-" + UPGRADE_COST_POINTS + "P)");
     }
@@ -535,24 +535,43 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
     private int getMineralPoints(Material mat) {
         return switch (mat) {
-            case IRON_INGOT -> 1;
-            case REDSTONE -> 2;
-            case GOLD_INGOT -> 3;
-            case LAPIS_LAZULI -> 4;
-            case DIAMOND -> 6;
-            case NETHERITE_INGOT -> 20;
+            case COAL, COPPER_INGOT, IRON_INGOT -> 1.5;
+            case REDSTONE -> 2.5;
+            case GOLD_INGOT -> 3.5;
+            case LAPIS_LAZULI -> 4.5;
+            case EMERALD -> 5.5;
+            case DIAMOND -> 6.5;
+            case COPPER_BLOCK, IRON_BLOCK -> 9.5;
+            case REDSTONE_BLOCK -> 19;
+            case NETHERITE_INGOT -> 21;
+            case GOLD_BLOCK -> 30;
+            case LAPIS_BLOCK -> 40;
+            case EMERALD_BLOCK -> 48;
+            case DIAMOND_BLOCK -> 58;
+            case NETHERITE_BLOCK -> 200;
             default -> 0;
         };
     }
 
     private String getKoreanMaterialName(Material mat) {
         return switch (mat) {
+            case COAL -> "석탄";
+            case COPPER_INGOT -> "구리";
             case IRON_INGOT -> "철";
             case REDSTONE -> "레드스톤";
             case GOLD_INGOT -> "금";
             case LAPIS_LAZULI -> "청금석";
+            case EMERALD -> "에메랄드";
             case DIAMOND -> "다이아";
+            case COPPER_BLOCK -> "구리 블록";
+            case IRON_BLOCK -> "철 블록";
+            case REDSTONE_BLOCK -> "레드스톤 블록";
             case NETHERITE_INGOT -> "네더라이트";
+            case GOLD_BLOCK -> "금 블록";
+            case LAPIS_BLOCK -> "청금석 블록";
+            case EMERALD_BLOCK -> "에메랄드 블록";
+            case DIAMOND_BLOCK -> "다이아 블록";
+            case NETHERITE_BLOCK -> "네더라이트 블록";
             default -> mat.name();
         };
     }
@@ -593,7 +612,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (ench.equals(Enchantment.EFFICIENCY)) return 10;
         if (ench.equals(Enchantment.SHARPNESS)) return 10;
         if (ench.equals(Enchantment.PROTECTION)) return 10;
-        if (ench.equals(Enchantment.FORTUNE)) return 4;
+        if (ench.equals(Enchantment.FORTUNE)) return 5;
         if (ench.equals(Enchantment.UNBREAKING)) return 5;
         return 1;
     }
@@ -605,6 +624,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (ench.equals(Enchantment.PROTECTION)) return "보호";
         if (ench.equals(Enchantment.FORTUNE)) return "행운";
         if (ench.equals(Enchantment.UNBREAKING)) return "내구성";
+        if (ench.equals(Enchantment.LOOTING)) return "약탈";
         return ench.getKey().getKey();
     }
 }
