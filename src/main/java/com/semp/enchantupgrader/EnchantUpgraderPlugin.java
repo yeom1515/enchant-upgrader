@@ -46,7 +46,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private static final int SLOT_POINTS_INFO = 16;
     private static final int[] ENCHANT_SLOTS = {20, 21, 22, 23, 24};
 
-    private static final int UPGRADE_COST_POINTS = 50;
+    private static final int UPGRADE_COST_POINTS = 200;
 
     private NamespacedKey upgradeStarKey;
     private final Map<UUID, Integer> playerPoints = new HashMap<>();
