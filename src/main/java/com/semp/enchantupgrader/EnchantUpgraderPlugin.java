@@ -45,7 +45,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         ItemStack handItem = player.getInventory().getItemInMainHand();
         List<Enchantment> enchants = getAvailableEnchants(handItem);
         if (enchants.isEmpty()) {
-            player.sendMessage(ChatColor.RED + "손에 강화 가능한 무기, 도끼, 도구 또는 방어구를 들어주세요!");
+            player.sendMessage(ChatColor.RED + "손에 강화 가능한 아이템을 들어주세요!");
             return true;
         }
 
@@ -59,12 +59,16 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             return list;
         }
 
-        String name = item.getType().name();
+        Material type = item.getType();
+        String name = type.name();
 
-        if (name.endsWith("_SWORD")) {
+        if (type == Material.NETHER_STAR) {
+            // 네더의 별도 강화 대상에 포함 (날카로움·효율 부여 가능)
+            list.add(Enchantment.SHARPNESS);
+            list.add(Enchantment.EFFICIENCY);
+        } else if (name.endsWith("_SWORD")) {
             list.add(Enchantment.SHARPNESS);
         } else if (name.endsWith("_AXE")) {
-            // 도끼: 날카로움 + 효율 둘 다 추가
             list.add(Enchantment.SHARPNESS);
             list.add(Enchantment.EFFICIENCY);
         } else if (name.endsWith("_PICKAXE") || name.endsWith("_SHOVEL") || name.endsWith("_HOE")) {
