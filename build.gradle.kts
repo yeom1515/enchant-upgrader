@@ -2,12 +2,8 @@ plugins {
     java
 }
 
-group = "com.semp.enchantupgrader"
+group = "com.semp"
 version = "2.2.2"
-
-java {
-    toolchain.languageVersion.set(JavaLanguageVersion.of(25))
-}
 
 repositories {
     mavenCentral()
@@ -15,9 +11,11 @@ repositories {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:26.3-R0.1-SNAPSHOT")
+    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
 }
 
-tasks.withType<JavaCompile> {
-    options.encoding = "UTF-8"
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
 }
