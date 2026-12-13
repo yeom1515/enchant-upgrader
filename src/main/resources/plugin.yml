@@ -1,0 +1,4 @@
+name: EnchantUpgrader
+main: com.semp.enchantupgrader.EnchantUpgraderPlugin
+version: 2.2.2
+api-version: "26.3"

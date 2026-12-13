@@ -1,0 +1,8 @@
+# 인챈트별 최대 레벨 제한
+max-enchant-levels:
+  protection: 10
+  efficiency: 10
+  unbreaking: 5
+  fortune: 4
+  sharpness: 10
+  lunge: 3
