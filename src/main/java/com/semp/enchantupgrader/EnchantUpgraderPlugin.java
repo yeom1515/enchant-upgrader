@@ -9,7 +9,10 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -34,7 +37,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(ChatColor.RED + "플레이어만 사용할 수 있는 명령어입니다.");
+            sender.sendMessage(ChatColor.RED + "플레이어만 사용할 수 있습니다.");
             return true;
         }
 
@@ -45,12 +48,36 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         ItemStack handItem = player.getInventory().getItemInMainHand();
         List<Enchantment> enchants = getAvailableEnchants(handItem);
         if (enchants.isEmpty()) {
-            player.sendMessage(ChatColor.RED + "손에 강화 가능한 아이템을 들어주세요!");
+            player.sendMessage(ChatColor.RED + "손에 도끼, 검, 도구, 방어구 또는 네더의 별을 들어주세요!");
             return true;
         }
 
         openUpgradeGui(player, handItem, enchants);
         return true;
+    }
+
+    // 네더의 별 우클릭 시에도 반응하도록 추가
+    @EventHandler
+    public void onPlayerInteract(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+
+        Player player = event.getPlayer();
+        ItemStack handItem = player.getInventory().getItemInMainHand();
+        if (handItem.getType() != Material.NETHER_STAR) {
+            return;
+        }
+
+        event.setCancelled(true);
+        List<Enchantment> enchants = getAvailableEnchants(handItem);
+        if (!enchants.isEmpty()) {
+            openUpgradeGui(player, handItem, enchants);
+        }
     }
 
     public List<Enchantment> getAvailableEnchants(ItemStack item) {
@@ -63,12 +90,12 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         String name = type.name();
 
         if (type == Material.NETHER_STAR) {
-            // 네더의 별도 강화 대상에 포함 (날카로움·효율 부여 가능)
             list.add(Enchantment.SHARPNESS);
             list.add(Enchantment.EFFICIENCY);
         } else if (name.endsWith("_SWORD")) {
             list.add(Enchantment.SHARPNESS);
         } else if (name.endsWith("_AXE")) {
+            // 도끼: 날카로움 + 효율 모두 추가
             list.add(Enchantment.SHARPNESS);
             list.add(Enchantment.EFFICIENCY);
         } else if (name.endsWith("_PICKAXE") || name.endsWith("_SHOVEL") || name.endsWith("_HOE")) {
@@ -83,7 +110,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
     private void openUpgradeGui(Player player, ItemStack targetItem, List<Enchantment> enchants) {
         Inventory inv = Bukkit.createInventory(null, 27, GUI_TITLE);
-
         inv.setItem(11, targetItem.clone());
 
         int[] slots = {13, 15};
