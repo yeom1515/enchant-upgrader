@@ -13,6 +13,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
@@ -23,11 +25,16 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.profile.PlayerProfile;
+import org.bukkit.profile.PlayerTextures;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -40,16 +47,21 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private static final String GUI_TITLE_PLAIN = "광물 포인트 인챈트 강화";
     private static final String GUI_TITLE = ChatColor.DARK_PURPLE + GUI_TITLE_PLAIN;
 
-    // 장비 슬롯(10), 광물 슬롯(12), 포인트 충전 버튼(14), 포인트 아이템 인출/확인(16), 인챈트 강화 버튼들(20~24)
+    // 3D 금화 텍스처 URL (리소스팩 없이 진짜 코인 모양 적용)
+    private static final String COIN_TEXTURE_URL = "http://textures.minecraft.net/texture/538071721cc5b4cd406ce431a13f86083a8973e1064d2f8897869930ee6e5237";
+    private static final UUID COIN_PROFILE_UUID = UUID.fromString("e3a1b2c4-5d6e-4f7a-8b9c-0d1e2f3a4b5c");
+
+    // 장비 슬롯(10), 광물 슬롯(12), 포인트 충전 버튼(14), 포인트 코인 인출/확인(16), 인챈트 강화 버튼들(20~24)
     private static final int SLOT_ITEM = 10;
     private static final int SLOT_MINERAL = 12;
     private static final int SLOT_CHARGE = 14;
     private static final int SLOT_POINTS_INFO = 16;
     private static final int[] ENCHANT_SLOTS = {20, 21, 22, 23, 24};
 
-    // 업그레이드 1레벨 비용: 200P, 실물 포인트 아이템 1개당 가치: 10P
+    // 업그레이드 1레벨 비용: 200P, 코인 1개당 가치: 10P, 블록 충전 배율: 1.5배
     private static final double UPGRADE_COST_POINTS = 200.0;
     private static final double POINT_ITEM_VALUE = 10.0;
+    private static final double BLOCK_MULTIPLIER = 1.5;
 
     private NamespacedKey upgradeStarKey;
     private NamespacedKey upgradePointItemKey;
@@ -153,7 +165,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         savePoints();
     }
 
-    // 보관 포인트 + 인벤토리 포인트 아이템 합산 차감 (보관 포인트 우선 차감 후 부족분을 아이템에서 차감)
     public boolean consumeTotalPoints(Player player, double amount) {
         double total = getTotalAvailablePoints(player);
         if (total + 1e-9 < amount) {
@@ -195,28 +206,45 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return String.format(Locale.ROOT, "%.1f", value);
     }
 
-    // 아이템형 강화 포인트 생성 (1개 = 10P)
+    // 진짜 3D 금화 모양(PLAYER_HEAD 텍스처) 강화 코인 생성
     private ItemStack createUpgradePointItem(int amount) {
-        ItemStack pointItem = new ItemStack(Material.AMETHYST_SHARD, Math.max(1, amount));
-        ItemMeta meta = pointItem.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "강화 포인트");
+        ItemStack coin = new ItemStack(Material.PLAYER_HEAD, Math.max(1, amount));
+        ItemMeta rawMeta = coin.getItemMeta();
+        if (rawMeta instanceof SkullMeta meta) {
+            PlayerProfile profile = Bukkit.createPlayerProfile(COIN_PROFILE_UUID, "UpgradeCoin");
+            PlayerTextures textures = profile.getTextures();
+            try {
+                textures.setSkin(URI.create(COIN_TEXTURE_URL).toURL());
+                profile.setTextures(textures);
+                meta.setOwnerProfile(profile);
+            } catch (MalformedURLException ignored) {
+            }
+
+            meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "강화 코인");
             List<String> lore = new ArrayList<>();
-            lore.add(ChatColor.GOLD + "가치: " + formatPoints(POINT_ITEM_VALUE) + "P");
-            lore.add(ChatColor.GRAY + "인벤토리에 소지하거나 강화 시 자동 사용됩니다.");
+            lore.add(ChatColor.YELLOW + "가치: " + formatPoints(POINT_ITEM_VALUE) + "P");
+            lore.add(ChatColor.GRAY + "인벤토리에 소지하면 강화 시 자동 사용됩니다.");
             meta.setLore(lore);
             meta.getPersistentDataContainer().set(upgradePointItemKey, PersistentDataType.BYTE, (byte) 1);
-            pointItem.setItemMeta(meta);
+            coin.setItemMeta(meta);
         }
-        return pointItem;
+        return coin;
     }
 
     private boolean isUpgradePointItem(ItemStack item) {
-        if (item == null || item.getType() == Material.AIR || !item.hasItemMeta()) {
+        if (item == null || item.getType() != Material.PLAYER_HEAD || !item.hasItemMeta()) {
             return false;
         }
         ItemMeta meta = item.getItemMeta();
         return meta != null && meta.getPersistentDataContainer().has(upgradePointItemKey, PersistentDataType.BYTE);
+    }
+
+    // 강화 코인을 바닥에 블록처럼 설치하는 것 방지
+    @EventHandler
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (isUpgradePointItem(event.getItemInHand())) {
+            event.setCancelled(true);
+        }
     }
 
     // 전용 강화용 네더의 별 생성
@@ -321,10 +349,11 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (chargeMeta != null) {
             chargeMeta.setDisplayName(ChatColor.GOLD + "광물로 강화 포인트 충전");
             List<String> lore = new ArrayList<>();
-            lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 광물을 넣고 클릭하세요.");
-            lore.add(ChatColor.WHITE + "석탄·구리·철: 1.5P | 레드스톤: 2.5P | 금: 3.5P");
-            lore.add(ChatColor.WHITE + "청금석: 4.5P | 에메랄드: 5.5P | 다이아: 6.5P");
-            lore.add(ChatColor.LIGHT_PURPLE + "네더라이트: 20P (블록류도 지원)");
+            lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 광물·블록을 넣고 클릭하세요.");
+            lore.add(ChatColor.WHITE + "석탄·구리·철: 1P | 레드스톤: 2P | 청금석: 3P");
+            lore.add(ChatColor.WHITE + "금: 4P | 다이아: 5P | 네더라이트: 10P");
+            lore.add(ChatColor.AQUA + "블록류는 포인트 × 1.5배 적용 (예: 석탄블록 1.5P)");
+            lore.add(ChatColor.GRAY + "내 인벤토리 광물/블록을 L쉬프트 클릭 시 일괄 투입");
             chargeMeta.setLore(lore);
             chargeBtn.setItemMeta(chargeMeta);
         }
@@ -342,14 +371,15 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     }
 
     private ItemStack createPointsInfoButton(double storedPts, double totalPts) {
-        ItemStack infoBtn = new ItemStack(Material.AMETHYST_SHARD);
+        ItemStack infoBtn = createUpgradePointItem(1);
         ItemMeta infoMeta = infoBtn.getItemMeta();
         if (infoMeta != null) {
-            infoMeta.setDisplayName(ChatColor.LIGHT_PURPLE + "사용 가능 포인트: " + formatPoints(totalPts) + "P");
+            infoMeta.setDisplayName(ChatColor.GOLD + "사용 가능 포인트: " + formatPoints(totalPts) + "P");
             List<String> lore = new ArrayList<>();
             lore.add(ChatColor.GRAY + "보관 포인트: " + formatPoints(storedPts) + "P");
             lore.add(ChatColor.GRAY + "1레벨 강화 비용: " + formatPoints(UPGRADE_COST_POINTS) + "P");
-            lore.add(ChatColor.YELLOW + "클릭 시 보관 포인트 10P당 '강화 포인트' 아이템 1개 인출");
+            lore.add(ChatColor.YELLOW + "클릭 시 코인 1개(" + formatPoints(POINT_ITEM_VALUE) + "P) 인출");
+            lore.add(ChatColor.AQUA + "L쉬프트 + 클릭 시 가능한 코인 전부 일괄 인출");
             infoMeta.setLore(lore);
             infoBtn.setItemMeta(infoMeta);
         }
@@ -415,16 +445,34 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
         int rawSlot = event.getRawSlot();
         boolean clickedTop = rawSlot >= 0 && rawSlot < topInv.getSize();
+        ClickType clickType = event.getClick();
+        boolean isLeftShift = clickType == ClickType.SHIFT_LEFT;
 
         if (clickedTop) {
             if (rawSlot != SLOT_ITEM && rawSlot != SLOT_MINERAL) {
                 event.setCancelled(true);
             }
         } else {
+            // 하단 인벤토리에서 L쉬프트로 광물/블록을 누르면 12번 광물 칸에 한 번에 모아 넣기
+            if (isLeftShift) {
+                ItemStack clickedStack = event.getCurrentItem();
+                if (clickedStack != null && clickedStack.getType() != Material.AIR && isMineral(clickedStack.getType())) {
+                    event.setCancelled(true);
+                    bulkMoveMineralToSlot(player, topInv, clickedStack.getType());
+                    scheduleGuiRefresh(player);
+                    return;
+                }
+            }
             if (event.isShiftClick()) {
                 event.setCancelled(true);
                 return;
             }
+        }
+
+        if (clickedTop && rawSlot == SLOT_POINTS_INFO && isLeftShift) {
+            handleWithdrawAllPointItems(player);
+            scheduleGuiRefresh(player);
+            return;
         }
 
         Bukkit.getScheduler().runTask(this, () -> {
@@ -439,7 +487,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             if (clickedTop && rawSlot == SLOT_CHARGE) {
                 handleChargeMineral(player, currentTop);
             } else if (clickedTop && rawSlot == SLOT_POINTS_INFO) {
-                handleWithdrawPointItem(player);
+                handleWithdrawPointItem(player, 1);
             } else if (clickedTop && isEnchantSlot(rawSlot)) {
                 handleEnchantUpgrade(player, currentTop, rawSlot);
             }
@@ -452,33 +500,117 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private void handleWithdrawPointItem(Player player) {
+    private void scheduleGuiRefresh(Player player) {
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (!player.isOnline()) {
+                return;
+            }
+            Inventory currentTop = player.getOpenInventory().getTopInventory();
+            if (!ChatColor.stripColor(player.getOpenInventory().getTitle()).equals(GUI_TITLE_PLAIN)) {
+                return;
+            }
+            ItemStack itemInSlot = currentTop.getItem(SLOT_ITEM);
+            double storedPts = getStoredPoints(player.getUniqueId());
+            double totalPts = getTotalAvailablePoints(player);
+            updatePointsInfoItem(currentTop, storedPts, totalPts);
+            refreshEnchantButtons(currentTop, itemInSlot, totalPts);
+        });
+    }
+
+    // L쉬프트 클릭 시 같은 종류의 광물/블록을 12번 광물 슬롯에 일괄 이동
+    private void bulkMoveMineralToSlot(Player player, Inventory topInv, Material targetMat) {
+        ItemStack existingSlotItem = topInv.getItem(SLOT_MINERAL);
+        int currentInSlot = 0;
+        if (existingSlotItem != null && existingSlotItem.getType() != Material.AIR) {
+            if (existingSlotItem.getType() != targetMat) {
+                player.sendMessage(ChatColor.RED + "광물 칸에 이미 다른 아이템이 들어 있습니다!");
+                return;
+            }
+            currentInSlot = existingSlotItem.getAmount();
+        }
+
+        int maxStack = targetMat.getMaxStackSize();
+        int room = Math.max(0, maxStack - currentInSlot);
+        if (room <= 0) {
+            player.sendMessage(ChatColor.YELLOW + "광물 칸이 이미 가득 찼습니다 (" + maxStack + "개).");
+            return;
+        }
+
+        int moved = 0;
+        Inventory playerInv = player.getInventory();
+        for (int i = 0; i < playerInv.getSize() && moved < room; i++) {
+            ItemStack stack = playerInv.getItem(i);
+            if (stack == null || stack.getType() != targetMat || stack.hasItemMeta()) {
+                continue;
+            }
+            int take = Math.min(stack.getAmount(), room - moved);
+            moved += take;
+            int left = stack.getAmount() - take;
+            if (left <= 0) {
+                playerInv.setItem(i, null);
+            } else {
+                stack.setAmount(left);
+            }
+        }
+
+        if (moved > 0) {
+            topInv.setItem(SLOT_MINERAL, new ItemStack(targetMat, currentInSlot + moved));
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+            player.sendMessage(ChatColor.GREEN + getKoreanMaterialName(targetMat) + " " + moved + "개를 광물 칸에 일괄 넣었습니다!");
+        }
+    }
+
+    private void handleWithdrawAllPointItems(Player player) {
         double stored = getStoredPoints(player.getUniqueId());
-        if (stored + 1e-9 < POINT_ITEM_VALUE) {
+        int maxCoins = (int) Math.floor((stored + 1e-9) / POINT_ITEM_VALUE);
+        if (maxCoins <= 0) {
             player.sendMessage(ChatColor.RED + "인출할 보관 포인트가 부족합니다! (최소 " + formatPoints(POINT_ITEM_VALUE) + "P 필요)");
             return;
         }
-        playerPoints.put(player.getUniqueId(), Math.max(0.0, stored - POINT_ITEM_VALUE));
+        handleWithdrawPointItem(player, maxCoins);
+    }
+
+    private void handleWithdrawPointItem(Player player, int countToWithdraw) {
+        double stored = getStoredPoints(player.getUniqueId());
+        int maxPossible = (int) Math.floor((stored + 1e-9) / POINT_ITEM_VALUE);
+        int actualCount = Math.min(countToWithdraw, maxPossible);
+        if (actualCount <= 0) {
+            player.sendMessage(ChatColor.RED + "인출할 보관 포인트가 부족합니다! (최소 " + formatPoints(POINT_ITEM_VALUE) + "P 필요)");
+            return;
+        }
+
+        double deducted = actualCount * POINT_ITEM_VALUE;
+        playerPoints.put(player.getUniqueId(), Math.max(0.0, stored - deducted));
         savePoints();
 
-        HashMap<Integer, ItemStack> leftover = player.getInventory().addItem(createUpgradePointItem(1));
-        for (ItemStack drop : leftover.values()) {
-            player.getWorld().dropItemNaturally(player.getLocation(), drop);
+        int remaining = actualCount;
+        while (remaining > 0) {
+            int batch = Math.min(remaining, POINT_COIN_MATERIAL_MAX_STACK());
+            remaining -= batch;
+            HashMap<Integer, ItemStack> leftover = player.getInventory().addItem(createUpgradePointItem(batch));
+            for (ItemStack drop : leftover.values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), drop);
+            }
         }
+
         player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 1.0f, 1.1f);
-        player.sendMessage(ChatColor.LIGHT_PURPLE + "'강화 포인트' 아이템 1개(" + formatPoints(POINT_ITEM_VALUE) + "P)를 인출했습니다!");
+        player.sendMessage(ChatColor.GOLD + "'강화 코인' " + actualCount + "개(" + formatPoints(deducted) + "P)를 인출했습니다!");
+    }
+
+    private int POINT_COIN_MATERIAL_MAX_STACK() {
+        return Material.PLAYER_HEAD.getMaxStackSize();
     }
 
     private void handleChargeMineral(Player player, Inventory inv) {
         ItemStack mineralStack = inv.getItem(SLOT_MINERAL);
         if (mineralStack == null || mineralStack.getType() == Material.AIR) {
-            player.sendMessage(ChatColor.RED + "광물 칸(12번)에 광물을 먼저 올려주세요!");
+            player.sendMessage(ChatColor.RED + "광물 칸(12번)에 광물 또는 블록을 먼저 올려주세요!");
             return;
         }
 
         double unitPoints = getMineralPoints(mineralStack.getType());
         if (unitPoints <= 0.0) {
-            player.sendMessage(ChatColor.RED + "등록되지 않은 광물입니다! (석탄·구리·철:1.5, 레드스톤:2.5, 금:3.5, 청금석:4.5, 에메랄드:5.5, 다이아:6.5, 네더라이트:20)");
+            player.sendMessage(ChatColor.RED + "등록되지 않은 광물/블록입니다!");
             return;
         }
 
@@ -489,7 +621,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
         player.sendMessage(ChatColor.GREEN + getKoreanMaterialName(mineralStack.getType()) + " " + amount + "개 → "
-                + ChatColor.LIGHT_PURPLE + "+" + formatPoints(gained) + "P " + ChatColor.GREEN + "보관 완료! (총 " + formatPoints(getTotalAvailablePoints(player)) + "P)");
+                + ChatColor.GOLD + "+" + formatPoints(gained) + "P " + ChatColor.GREEN + "보관 완료! (총 " + formatPoints(getTotalAvailablePoints(player)) + "P)");
     }
 
     private void handleEnchantUpgrade(Player player, Inventory inv, int slot) {
@@ -605,11 +737,12 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         ItemStack infoBtn = inv.getItem(SLOT_POINTS_INFO);
         if (infoBtn != null && infoBtn.hasItemMeta()) {
             ItemMeta meta = infoBtn.getItemMeta();
-            meta.setDisplayName(ChatColor.LIGHT_PURPLE + "사용 가능 포인트: " + formatPoints(totalPts) + "P");
+            meta.setDisplayName(ChatColor.GOLD + "사용 가능 포인트: " + formatPoints(totalPts) + "P");
             List<String> lore = new ArrayList<>();
             lore.add(ChatColor.GRAY + "보관 포인트: " + formatPoints(storedPts) + "P");
             lore.add(ChatColor.GRAY + "1레벨 강화 비용: " + formatPoints(UPGRADE_COST_POINTS) + "P");
-            lore.add(ChatColor.YELLOW + "클릭 시 보관 포인트 10P당 '강화 포인트' 아이템 1개 인출");
+            lore.add(ChatColor.YELLOW + "클릭 시 코인 1개(" + formatPoints(POINT_ITEM_VALUE) + "P) 인출");
+            lore.add(ChatColor.AQUA + "L쉬프트 + 클릭 시 가능한 코인 전부 일괄 인출");
             meta.setLore(lore);
             infoBtn.setItemMeta(meta);
         }
@@ -651,22 +784,25 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return getMineralPoints(mat) > 0.0;
     }
 
+    // 단품 광물: 석탄·철·구리 1, 레드스톤 2, 청금석 3, 금 4, 다이아 5, 네더라이트 10
+    // 블록류: 단품 포인트 × 1.5
     private double getMineralPoints(Material mat) {
         return switch (mat) {
-            case COAL, COPPER_INGOT, IRON_INGOT -> 1.5;
-            case REDSTONE -> 2.5;
-            case GOLD_INGOT -> 3.5;
-            case LAPIS_LAZULI -> 4.5;
-            case EMERALD -> 5.5;
-            case DIAMOND -> 6.5;
-            case COPPER_BLOCK, IRON_BLOCK -> 9.5;
-            case REDSTONE_BLOCK -> 18.0;
-            case NETHERITE_INGOT -> 20.0;
-            case GOLD_BLOCK -> 27.0;
-            case LAPIS_BLOCK -> 36.0;
-            case EMERALD_BLOCK -> 45.0;
-            case DIAMOND_BLOCK -> 54.0;
-            case NETHERITE_BLOCK -> 180.0;
+            case COAL, COPPER_INGOT, IRON_INGOT -> 1.0;
+            case REDSTONE -> 2.0;
+            case LAPIS_LAZULI -> 3.0;
+            case GOLD_INGOT -> 4.0;
+            case EMERALD -> 5.0;
+            case DIAMOND -> 5.0;
+            case NETHERITE_INGOT -> 10.0;
+
+            case COAL_BLOCK, COPPER_BLOCK, IRON_BLOCK -> 1.0 * BLOCK_MULTIPLIER;
+            case REDSTONE_BLOCK -> 2.0 * BLOCK_MULTIPLIER;
+            case LAPIS_BLOCK -> 3.0 * BLOCK_MULTIPLIER;
+            case GOLD_BLOCK -> 4.0 * BLOCK_MULTIPLIER;
+            case EMERALD_BLOCK -> 5.0 * BLOCK_MULTIPLIER;
+            case DIAMOND_BLOCK -> 5.0 * BLOCK_MULTIPLIER;
+            case NETHERITE_BLOCK -> 10.0 * BLOCK_MULTIPLIER;
             default -> 0.0;
         };
     }
@@ -677,16 +813,18 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             case COPPER_INGOT -> "구리";
             case IRON_INGOT -> "철";
             case REDSTONE -> "레드스톤";
-            case GOLD_INGOT -> "금";
             case LAPIS_LAZULI -> "청금석";
+            case GOLD_INGOT -> "금";
             case EMERALD -> "에메랄드";
             case DIAMOND -> "다이아";
+            case NETHERITE_INGOT -> "네더라이트";
+
+            case COAL_BLOCK -> "석탄 블록";
             case COPPER_BLOCK -> "구리 블록";
             case IRON_BLOCK -> "철 블록";
             case REDSTONE_BLOCK -> "레드스톤 블록";
-            case NETHERITE_INGOT -> "네더라이트";
-            case GOLD_BLOCK -> "금 블록";
             case LAPIS_BLOCK -> "청금석 블록";
+            case GOLD_BLOCK -> "금 블록";
             case EMERALD_BLOCK -> "에메랄드 블록";
             case DIAMOND_BLOCK -> "다이아 블록";
             case NETHERITE_BLOCK -> "네더라이트 블록";
