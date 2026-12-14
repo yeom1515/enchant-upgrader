@@ -777,7 +777,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return false;
     }
 
-    // 현수막, 음반, 치트/어드민 전용 및 플러그인 특수 아이템만 제외
     private boolean isExcludedMaterial(Material mat) {
         if (mat == null || mat == Material.AIR || !mat.isItem()) {
             return true;
@@ -794,7 +793,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
                  JIGSAW, BARRIER, LIGHT, DEBUG_STICK, KNOWLEDGE_BOOK,
                  PETRIFIED_OAK_SLAB, SPAWNER, TRIAL_SPAWNER, VAULT,
                  DRAGON_EGG, DRAGON_HEAD, END_PORTAL_FRAME, BUDDING_AMETHYST,
-                 INFESTED_STONE, INFESTED_COBBLESTONE, INFESTED_MOSSY_COBBLESTONE,
+                 INFESTED_STONE, INFESTED_COBBLESTONE,
                  INFESTED_CRACKED_STONE_BRICKS, INFESTED_CHISELED_STONE_BRICKS,
                  INFESTED_DEEPSLATE, FARMLAND, DIRT_PATH, FROSTED_ICE,
                  PLAYER_HEAD -> true;
@@ -812,7 +811,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return !isExcludedMaterial(stack.getType()) && getItemPoints(stack.getType()) > 0.0;
     }
 
-    // 실제 블록/건축 블록 계열 판정 (모든 블록 ×1.5배 적용)
     private boolean isBlockLikeMaterial(Material mat) {
         String name = mat.name();
         return mat.isBlock()
