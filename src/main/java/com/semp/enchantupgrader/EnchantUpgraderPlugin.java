@@ -47,18 +47,15 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private static final String GUI_TITLE_PLAIN = "광물 포인트 인챈트 강화";
     private static final String GUI_TITLE = ChatColor.DARK_PURPLE + GUI_TITLE_PLAIN;
 
-    // 3D 금화 텍스처 URL (리소스팩 없이 진짜 코인 모양 적용)
     private static final String COIN_TEXTURE_URL = "http://textures.minecraft.net/texture/538071721cc5b4cd406ce431a13f86083a8973e1064d2f8897869930ee6e5237";
     private static final UUID COIN_PROFILE_UUID = UUID.fromString("e3a1b2c4-5d6e-4f7a-8b9c-0d1e2f3a4b5c");
 
-    // 장비 슬롯(10), 광물 슬롯(12), 포인트 충전 버튼(14), 포인트 코인 인출/확인(16), 인챈트 강화 버튼들(20~24)
     private static final int SLOT_ITEM = 10;
     private static final int SLOT_MINERAL = 12;
     private static final int SLOT_CHARGE = 14;
     private static final int SLOT_POINTS_INFO = 16;
     private static final int[] ENCHANT_SLOTS = {20, 21, 22, 23, 24};
 
-    // 업그레이드 1레벨 비용: 200P, 코인 1개당 가치: 10P, 블록 충전 배율: 1.5배
     private static final double UPGRADE_COST_POINTS = 200.0;
     private static final double POINT_ITEM_VALUE = 10.0;
     private static final double BLOCK_MULTIPLIER = 1.5;
@@ -206,7 +203,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return String.format(Locale.ROOT, "%.1f", value);
     }
 
-    // 진짜 3D 금화 모양(PLAYER_HEAD 텍스처) 강화 코인 생성
     private ItemStack createUpgradePointItem(int amount) {
         ItemStack coin = new ItemStack(Material.PLAYER_HEAD, Math.max(1, amount));
         ItemMeta rawMeta = coin.getItemMeta();
@@ -239,7 +235,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return meta != null && meta.getPersistentDataContainer().has(upgradePointItemKey, PersistentDataType.BYTE);
     }
 
-    // 강화 코인을 바닥에 블록처럼 설치하는 것 방지
     @EventHandler
     public void onBlockPlace(BlockPlaceEvent event) {
         if (isUpgradePointItem(event.getItemInHand())) {
@@ -247,7 +242,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    // 전용 강화용 네더의 별 생성
     private ItemStack createUpgradeNetherStar() {
         ItemStack star = new ItemStack(Material.NETHER_STAR);
         ItemMeta meta = star.getItemMeta();
@@ -271,7 +265,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return meta != null && meta.getPersistentDataContainer().has(upgradeStarKey, PersistentDataType.BYTE);
     }
 
-    // 접속 시 강화의 별이 없으면 기본 지급
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
@@ -291,7 +284,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    // 전용 네더의 별로 신호기(BEACON) 제작 차단
     @EventHandler
     public void onPrepareCraft(PrepareItemCraftEvent event) {
         CraftingInventory inv = event.getInventory();
@@ -307,7 +299,6 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    // 네더의 별 우클릭 시 강화창 오픈
     @EventHandler
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) {
@@ -347,13 +338,13 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         ItemStack chargeBtn = new ItemStack(Material.ANVIL);
         ItemMeta chargeMeta = chargeBtn.getItemMeta();
         if (chargeMeta != null) {
-            chargeMeta.setDisplayName(ChatColor.GOLD + "광물로 강화 포인트 충전");
+            chargeMeta.setDisplayName(ChatColor.GOLD + "모든 생존 아이템·블록 충전");
             List<String> lore = new ArrayList<>();
-            lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 광물·블록을 넣고 클릭하세요.");
+            lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 아이템이나 블록을 넣고 클릭하세요.");
             lore.add(ChatColor.WHITE + "석탄·구리·철: 1P | 레드스톤: 2P | 청금석: 3P");
             lore.add(ChatColor.WHITE + "금: 4P | 다이아: 5P | 네더라이트: 10P");
-            lore.add(ChatColor.AQUA + "블록류는 포인트 × 1.5배 적용 (예: 석탄블록 1.5P)");
-            lore.add(ChatColor.GRAY + "내 인벤토리 광물/블록을 L쉬프트 클릭 시 일괄 투입");
+            lore.add(ChatColor.AQUA + "모든 블록류 ×1.5배 + 그 외 생존 아이템 전부 충전");
+            lore.add(ChatColor.GRAY + "현수막·음반·치트템 제외 | L쉬프트 클릭 시 일괄 투입");
             chargeMeta.setLore(lore);
             chargeBtn.setItemMeta(chargeMeta);
         }
@@ -397,7 +388,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             inv.setItem(slot, pane);
         }
 
-        if (targetItem == null || targetItem.getType() == Material.AIR || isMineral(targetItem.getType()) || isUpgradePointItem(targetItem)) {
+        if (targetItem == null || targetItem.getType() == Material.AIR || isUpgradePointItem(targetItem)) {
             return;
         }
 
@@ -453,10 +444,9 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
                 event.setCancelled(true);
             }
         } else {
-            // 하단 인벤토리에서 L쉬프트로 광물/블록을 누르면 12번 광물 칸에 한 번에 모아 넣기
             if (isLeftShift) {
                 ItemStack clickedStack = event.getCurrentItem();
-                if (clickedStack != null && clickedStack.getType() != Material.AIR && isMineral(clickedStack.getType())) {
+                if (clickedStack != null && clickedStack.getType() != Material.AIR && isChargeableItem(clickedStack)) {
                     event.setCancelled(true);
                     bulkMoveMineralToSlot(player, topInv, clickedStack.getType());
                     scheduleGuiRefresh(player);
@@ -517,13 +507,12 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    // L쉬프트 클릭 시 같은 종류의 광물/블록을 12번 광물 슬롯에 일괄 이동
     private void bulkMoveMineralToSlot(Player player, Inventory topInv, Material targetMat) {
         ItemStack existingSlotItem = topInv.getItem(SLOT_MINERAL);
         int currentInSlot = 0;
         if (existingSlotItem != null && existingSlotItem.getType() != Material.AIR) {
             if (existingSlotItem.getType() != targetMat) {
-                player.sendMessage(ChatColor.RED + "광물 칸에 이미 다른 아이템이 들어 있습니다!");
+                player.sendMessage(ChatColor.RED + "충전 칸에 이미 다른 아이템이 들어 있습니다!");
                 return;
             }
             currentInSlot = existingSlotItem.getAmount();
@@ -532,7 +521,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         int maxStack = targetMat.getMaxStackSize();
         int room = Math.max(0, maxStack - currentInSlot);
         if (room <= 0) {
-            player.sendMessage(ChatColor.YELLOW + "광물 칸이 이미 가득 찼습니다 (" + maxStack + "개).");
+            player.sendMessage(ChatColor.YELLOW + "충전 칸이 이미 가득 찼습니다 (" + maxStack + "개).");
             return;
         }
 
@@ -540,7 +529,10 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         Inventory playerInv = player.getInventory();
         for (int i = 0; i < playerInv.getSize() && moved < room; i++) {
             ItemStack stack = playerInv.getItem(i);
-            if (stack == null || stack.getType() != targetMat || stack.hasItemMeta()) {
+            if (stack == null || stack.getType() != targetMat) {
+                continue;
+            }
+            if (isUpgradePointItem(stack) || isUpgradeNetherStar(stack)) {
                 continue;
             }
             int take = Math.min(stack.getAmount(), room - moved);
@@ -556,7 +548,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         if (moved > 0) {
             topInv.setItem(SLOT_MINERAL, new ItemStack(targetMat, currentInSlot + moved));
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
-            player.sendMessage(ChatColor.GREEN + getKoreanMaterialName(targetMat) + " " + moved + "개를 광물 칸에 일괄 넣었습니다!");
+            player.sendMessage(ChatColor.GREEN + getKoreanMaterialName(targetMat) + " " + moved + "개를 충전 칸에 일괄 넣었습니다!");
         }
     }
 
@@ -604,13 +596,18 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private void handleChargeMineral(Player player, Inventory inv) {
         ItemStack mineralStack = inv.getItem(SLOT_MINERAL);
         if (mineralStack == null || mineralStack.getType() == Material.AIR) {
-            player.sendMessage(ChatColor.RED + "광물 칸(12번)에 광물 또는 블록을 먼저 올려주세요!");
+            player.sendMessage(ChatColor.RED + "충전 칸(12번)에 아이템이나 블록을 먼저 올려주세요!");
             return;
         }
 
-        double unitPoints = getMineralPoints(mineralStack.getType());
+        if (!isChargeableItem(mineralStack)) {
+            player.sendMessage(ChatColor.RED + "사용할 수 없는 아이템입니다! (현수막·음반·강화 코인·강화의 별 제외)");
+            return;
+        }
+
+        double unitPoints = getItemPoints(mineralStack.getType());
         if (unitPoints <= 0.0) {
-            player.sendMessage(ChatColor.RED + "등록되지 않은 광물/블록입니다!");
+            player.sendMessage(ChatColor.RED + "포인트로 전환할 수 없는 아이템입니다!");
             return;
         }
 
@@ -780,31 +777,124 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return false;
     }
 
-    private boolean isMineral(Material mat) {
-        return getMineralPoints(mat) > 0.0;
+    // 현수막, 음반, 치트/어드민 전용 및 플러그인 특수 아이템만 제외
+    private boolean isExcludedMaterial(Material mat) {
+        if (mat == null || mat == Material.AIR || !mat.isItem()) {
+            return true;
+        }
+        String name = mat.name();
+
+        if (name.endsWith("_BANNER") || name.startsWith("MUSIC_DISC_")) {
+            return true;
+        }
+
+        return switch (mat) {
+            case COMMAND_BLOCK, CHAIN_COMMAND_BLOCK, REPEATING_COMMAND_BLOCK,
+                 COMMAND_BLOCK_MINECART, STRUCTURE_BLOCK, STRUCTURE_VOID,
+                 JIGSAW, BARRIER, LIGHT, DEBUG_STICK, KNOWLEDGE_BOOK,
+                 PETRIFIED_OAK_SLAB, SPAWNER, TRIAL_SPAWNER, VAULT,
+                 DRAGON_EGG, DRAGON_HEAD, END_PORTAL_FRAME, BUDDING_AMETHYST,
+                 INFESTED_STONE, INFESTED_COBBLESTONE, INFESTED_MOSSY_COBBLESTONE,
+                 INFESTED_CRACKED_STONE_BRICKS, INFESTED_CHISELED_STONE_BRICKS,
+                 INFESTED_DEEPSLATE, FARMLAND, DIRT_PATH, FROSTED_ICE,
+                 PLAYER_HEAD -> true;
+            default -> false;
+        };
     }
 
-    // 단품 광물: 석탄·철·구리 1, 레드스톤 2, 청금석 3, 금 4, 다이아 5, 네더라이트 10
-    // 블록류: 단품 포인트 × 1.5
-    private double getMineralPoints(Material mat) {
-        return switch (mat) {
+    private boolean isChargeableItem(ItemStack stack) {
+        if (stack == null || stack.getType() == Material.AIR) {
+            return false;
+        }
+        if (isUpgradePointItem(stack) || isUpgradeNetherStar(stack)) {
+            return false;
+        }
+        return !isExcludedMaterial(stack.getType()) && getItemPoints(stack.getType()) > 0.0;
+    }
+
+    // 실제 블록/건축 블록 계열 판정 (모든 블록 ×1.5배 적용)
+    private boolean isBlockLikeMaterial(Material mat) {
+        String name = mat.name();
+        return mat.isBlock()
+                || name.endsWith("_BLOCK")
+                || name.endsWith("_PLANKS")
+                || name.endsWith("_LOG")
+                || name.endsWith("_WOOD")
+                || name.endsWith("_BRICKS")
+                || name.endsWith("_STAIRS")
+                || name.endsWith("_SLAB")
+                || name.endsWith("_WALL")
+                || name.endsWith("_FENCE")
+                || name.endsWith("_FENCE_GATE")
+                || name.endsWith("_DOOR")
+                || name.endsWith("_TRAPDOOR")
+                || name.endsWith("_PRESSURE_PLATE")
+                || name.endsWith("_BUTTON")
+                || name.endsWith("_CARPET")
+                || name.endsWith("_GLASS")
+                || name.endsWith("_GLASS_PANE")
+                || name.endsWith("_TERRACOTTA")
+                || name.endsWith("_CONCRETE")
+                || name.endsWith("_CONCRETE_POWDER")
+                || name.endsWith("_WOOL")
+                || name.endsWith("_LEAVES")
+                || name.endsWith("_SAPLING")
+                || name.endsWith("_ORE");
+    }
+
+    private double getItemPoints(Material mat) {
+        if (isExcludedMaterial(mat)) {
+            return 0.0;
+        }
+
+        double base = switch (mat) {
             case COAL, COPPER_INGOT, IRON_INGOT -> 1.0;
             case REDSTONE -> 2.0;
             case LAPIS_LAZULI -> 3.0;
             case GOLD_INGOT -> 4.0;
-            case EMERALD -> 5.0;
-            case DIAMOND -> 5.0;
+            case EMERALD, DIAMOND -> 5.0;
             case NETHERITE_INGOT -> 10.0;
 
             case COAL_BLOCK, COPPER_BLOCK, IRON_BLOCK -> 1.0 * BLOCK_MULTIPLIER;
             case REDSTONE_BLOCK -> 2.0 * BLOCK_MULTIPLIER;
             case LAPIS_BLOCK -> 3.0 * BLOCK_MULTIPLIER;
             case GOLD_BLOCK -> 4.0 * BLOCK_MULTIPLIER;
-            case EMERALD_BLOCK -> 5.0 * BLOCK_MULTIPLIER;
-            case DIAMOND_BLOCK -> 5.0 * BLOCK_MULTIPLIER;
+            case EMERALD_BLOCK, DIAMOND_BLOCK -> 5.0 * BLOCK_MULTIPLIER;
             case NETHERITE_BLOCK -> 10.0 * BLOCK_MULTIPLIER;
-            default -> 0.0;
+            default -> -1.0;
         };
+
+        if (base >= 0.0) {
+            return base;
+        }
+
+        String name = mat.name();
+        double rawPoints;
+
+        if (name.contains("NETHERITE") || name.equals("ELYTRA") || name.equals("TOTEM_OF_UNDYING")
+                || name.equals("HEART_OF_THE_SEA") || name.equals("SHULKER_SHELL") || name.equals("BEACON")) {
+            rawPoints = 8.0;
+        } else if (name.contains("DIAMOND") || name.equals("ENDER_PEARL") || name.equals("BLAZE_ROD")
+                || name.equals("GHAST_TEAR") || name.equals("TRIDENT") || name.equals("ENCHANTED_GOLDEN_APPLE")) {
+            rawPoints = 4.0;
+        } else if (name.contains("GOLD") || name.contains("EMERALD") || name.contains("AMETHYST")
+                || name.equals("SLIME_BALL") || name.equals("MAGMA_CREAM") || name.equals("GLOWSTONE_DUST")
+                || name.equals("QUARTZ") || name.equals("GOLDEN_APPLE") || name.equals("SADDLE")) {
+            rawPoints = 2.0;
+        } else if (name.contains("IRON") || name.contains("COPPER") || name.contains("LEATHER")
+                || name.contains("WOOL") || name.contains("COOKED_") || name.equals("APPLE")
+                || name.equals("BREAD") || name.equals("CARROT") || name.equals("POTATO")
+                || name.equals("WHEAT") || name.equals("SUGAR_CANE") || name.equals("GUNPOWDER")
+                || name.equals("STRING") || name.equals("BONE") || name.equals("ARROW")) {
+            rawPoints = 1.0;
+        } else {
+            rawPoints = 0.5;
+        }
+
+        if (isBlockLikeMaterial(mat)) {
+            return rawPoints * BLOCK_MULTIPLIER;
+        }
+        return rawPoints;
     }
 
     private String getKoreanMaterialName(Material mat) {
