@@ -58,8 +58,9 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
 
     private static final double UPGRADE_COST_POINTS = 200.0;
     private static final double POINT_ITEM_VALUE = 10.0;
-    private static final double MINERAL_BLOCK_MULTIPLIER = 1.5;
-    private static final double NON_MINERAL_DIVISOR = 4.0;
+    private static final double MINERAL_MULTIPLIER = 1.5;
+    private static final double MINERAL_BLOCK_MULTIPLIER = 2.0;
+    private static final double NON_MINERAL_DIVISOR = 2.0;
 
     private NamespacedKey upgradeStarKey;
     private NamespacedKey upgradePointItemKey;
@@ -346,9 +347,8 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             chargeMeta.setDisplayName(ChatColor.GOLD + "광물·광물블록·아이템 충전");
             List<String> lore = new ArrayList<>();
             lore.add(ChatColor.YELLOW + "왼쪽(12번 칸)에 충전할 아이템을 넣고 클릭하세요.");
-            lore.add(ChatColor.WHITE + "석탄·구리·철: 1P | 레드스톤: 2P | 청금석: 3P");
-            lore.add(ChatColor.WHITE + "금: 4P | 다이아·에메랄드: 5P | 네더라이트: 10P");
-            lore.add(ChatColor.AQUA + "광물 블록 ×1.5배 | 기타 아이템 ÷4");
+            lore.add(ChatColor.WHITE + "광물 단품 ×1.5배 | 광물 블록 ×2배");
+            lore.add(ChatColor.AQUA + "그 외 일반 아이템 ÷2");
             lore.add(ChatColor.GRAY + "도구·장비·현수막·음반·치트템 제외 | L쉬프트 일괄 투입");
             chargeMeta.setLore(lore);
             chargeBtn.setItemMeta(chargeMeta);
@@ -840,16 +840,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
         return !isExcludedMaterial(stack.getType()) && getItemPoints(stack.getType()) > 0.0;
     }
 
-    // 광물 단품 여부
-    private boolean isOreMineral(Material mat) {
-        return switch (mat) {
-            case COAL, COPPER_INGOT, IRON_INGOT, REDSTONE, LAPIS_LAZULI,
-                 GOLD_INGOT, EMERALD, DIAMOND, NETHERITE_INGOT -> true;
-            default -> false;
-        };
-    }
-
-    // 광물 블록 여부 (기존 포인트 × 1.5배)
+    // 광물 블록류 여부 (기준 점수 × 2배)
     private boolean isMineralBlock(Material mat) {
         return switch (mat) {
             case COAL_BLOCK, COPPER_BLOCK, IRON_BLOCK, REDSTONE_BLOCK, LAPIS_BLOCK,
@@ -865,18 +856,18 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             return 0.0;
         }
 
-        // 1. 핵심 광물 단품
+        // 1. 광물 단품 (기존 점수 × 1.5배)
         switch (mat) {
-            case COAL, COPPER_INGOT, IRON_INGOT -> { return 1.0; }
-            case REDSTONE -> { return 2.0; }
-            case LAPIS_LAZULI -> { return 3.0; }
-            case GOLD_INGOT -> { return 4.0; }
-            case EMERALD, DIAMOND -> { return 5.0; }
-            case NETHERITE_INGOT -> { return 10.0; }
+            case COAL, COPPER_INGOT, IRON_INGOT -> { return 1.0 * MINERAL_MULTIPLIER; }
+            case REDSTONE -> { return 2.0 * MINERAL_MULTIPLIER; }
+            case LAPIS_LAZULI -> { return 3.0 * MINERAL_MULTIPLIER; }
+            case GOLD_INGOT -> { return 4.0 * MINERAL_MULTIPLIER; }
+            case EMERALD, DIAMOND -> { return 5.0 * MINERAL_MULTIPLIER; }
+            case NETHERITE_INGOT -> { return 10.0 * MINERAL_MULTIPLIER; }
             default -> {}
         }
 
-        // 2. 광물 블록류 (× 1.5배)
+        // 2. 광물 블록류 (기존 점수 × 2배)
         if (isMineralBlock(mat)) {
             double blockBase = switch (mat) {
                 case COAL_BLOCK, COPPER_BLOCK, IRON_BLOCK, RAW_IRON_BLOCK, RAW_COPPER_BLOCK -> 1.0;
@@ -890,7 +881,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
             return blockBase * MINERAL_BLOCK_MULTIPLIER;
         }
 
-        // 3. 그 외 아이템: 기존 등급 점수 산정 후 ÷ 4 적용 (1 -> 0.25)
+        // 3. 그 외 일반 아이템: 기준 점수 ÷ 2
         String name = mat.name();
         double baseBeforeDiv;
 
