@@ -56,7 +56,7 @@ public class EnchantUpgraderPlugin extends JavaPlugin implements Listener {
     private static final int SLOT_POINTS_INFO = 16;
     private static final int[] ENCHANT_SLOTS = {20, 21, 22, 23, 24};
 
-    private static final double UPGRADE_COST_POINTS = 200.0;
+    private static final double UPGRADE_COST_POINTS = 100.0;
     private static final double POINT_ITEM_VALUE = 10.0;
     private static final double MINERAL_MULTIPLIER = 1.5;
     private static final double MINERAL_BLOCK_MULTIPLIER = 2.0;
